@@ -96,7 +96,9 @@ the bare `rows` array.
 | `from`, `to`  | No       | Range bounds (epoch ms).                     |
 | `scope`       | No       | Partition.                                   |
 
-**Response**: `[{ "bucket": N, "count": N }, ...]`.
+**Response**: `{ "points": [{ "bucket": N, "count": N }, ...], "truncated": false }`. Reads at
+most 10,000 rollup rows (one per bucket), oldest first; `truncated` is `true` when newer buckets
+were left out. Before 0.2.0 the body was the bare `points` array.
 
 ## GET /uniques
 
@@ -106,7 +108,8 @@ the bare `rows` array.
 | `from`, `to`  | No       | Range bounds (epoch ms). Default: the 30 days before `to` (or now). |
 | `scope`       | No       | Partition.                                   |
 
-**Response**: `{ "dau": N, "wau": N, "mau": N, "trend": [{ "bucket": N, "uniques": N }] }`.
+**Response**: `{ "dau": N, "wau": N, "mau": N, "trend": [{ "bucket": N, "uniques": N }], "truncated": false }`.
+Reads at most 10,000 subjects, newest first; with `truncated: true` the counts are lower bounds.
 See [`uniques`](client-sdk.md#uniques) for how each number is computed.
 
 ## Auth & errors

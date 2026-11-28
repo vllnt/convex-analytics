@@ -51,7 +51,8 @@ All options are optional; the defaults work with no config.
 | `sessionIdleMs` | `number`                          | `1800000`   | via `configure` | Idle time before the cron closes a session.               |
 
 `top`, and `metric` with a `range` or `where`, read only `day` rollups: if `granularities`
-leaves out `"day"`, they return `[]` and `0`. `timeseries` reads the granularity you ask for.
+leaves out `"day"`, they return no rows and a count of 0. `timeseries` reads the granularity
+you ask for.
 
 `retentionDays` and `sessionIdleMs` reach the crons only when you call `configure`. Until then
 the crons use 90 days and 30 minutes, whatever the constructor says.
@@ -138,11 +139,14 @@ dimension's rows of the buckets in range, oldest first. `truncated` is `true` wh
 
 ```ts
 // signature
-timeseries(ctx, name: string, opts: { granularity: Granularity; range: Range; where?: Where; scope?: string }): Promise<TimeseriesPoint[]>
+timeseries(ctx, name: string, opts: { granularity: Granularity; range: Range; where?: Where; scope?: string }): Promise<TimeseriesResult>
 ```
 
-Counts per bucket, sorted by ascending `bucket` (bucket start in epoch milliseconds). Only
-buckets that have events are returned. `range` is required but `{}` reads all buckets.
+Returns `{ points, truncated }`: counts per bucket, sorted by ascending `bucket` (bucket start
+in epoch milliseconds). Only buckets that have events are returned. `range` is required but `{}`
+reads all buckets. Reads at most 10,000 rollup rows, one per bucket, oldest first; `truncated`
+is `true` when more match. The points returned are then complete, and the newer buckets are
+missing: narrow the range or read the rest with a later `range.from`.
 Errors: `EMPTY_STRING` (`scope`, `name` or `where.dim`), `INVALID_TIMESTAMP`.
 
 ### uniques
@@ -157,6 +161,14 @@ Reads subjects whose last event (`lastSeen`) is in the range (default: the 30 da
 before `range.to`. `trend` puts each subject in the `granularity` bucket of its last event;
 `dau` is the rounded mean of the `trend` buckets (a per-hour mean with `"hour"`), over buckets
 that have at least one subject. A subject seen again after `range.to` is not counted.
+
+Reads at most 10,000 subjects, newest `lastSeen` first, and returns
+`{ dau, wau, mau, trend, truncated }`; `truncated` is `true` when more match. Each subject row is
+one distinct subject, so a cut never double-counts, and `wau` / `mau` (windows that end at
+`range.to`) stay exact while the cut falls before them. With `truncated: true`, `wau`, `mau` and
+each `trend` entry are lower bounds: `trend` buckets older than the oldest subject read are
+missing, that oldest bucket may be partial, and `dau` averages only the buckets returned.
+Narrow the range for exact numbers.
 Errors: `EMPTY_STRING` (`scope`), `INVALID_TIMESTAMP`.
 
 ### funnel
@@ -342,11 +354,20 @@ interface TopResult { rows: TopRow[]; truncated: boolean }
 interface TimeseriesPoint { bucket: number; count: number }
 ```
 
+### TimeseriesResult
+
+Result of `timeseries`. `truncated` is `true` when the 10,000-row cap left out newer buckets.
+
+```ts
+// signature
+interface TimeseriesResult { points: TimeseriesPoint[]; truncated: boolean }
+```
+
 ### UniquesView
 
 ```ts
 // signature
-interface UniquesView { dau: number; wau: number; mau: number; trend: Array<{ bucket: number; uniques: number }> }
+interface UniquesView { dau: number; wau: number; mau: number; trend: Array<{ bucket: number; uniques: number }>; truncated: boolean }
 ```
 
 ### FunnelStep

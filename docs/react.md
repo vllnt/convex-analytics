@@ -42,7 +42,10 @@ export const top = query({
 
 export const timeseries = query({
   args: { name: v.string(), granularity, range },
-  returns: v.array(v.object({ bucket: v.number(), count: v.number() })),
+  returns: v.object({
+    points: v.array(v.object({ bucket: v.number(), count: v.number() })),
+    truncated: v.boolean(),
+  }),
   handler: async (ctx, args) =>
     await analytics.timeseries(ctx, args.name, { granularity: args.granularity, range: args.range }),
 });
@@ -54,6 +57,7 @@ export const uniques = query({
     wau: v.number(),
     mau: v.number(),
     trend: v.array(v.object({ bucket: v.number(), uniques: v.number() })),
+    truncated: v.boolean(),
   }),
   handler: async (ctx, args) => await analytics.uniques(ctx, args),
 });
@@ -79,7 +83,7 @@ export function Stats({ from, to }: { from: number; to: number }) {
   }
   return (
     <p>
-      {signups.count} signups, top plan {plans.rows[0]?.value ?? "none"}, {daily.length} active days,{" "}
+      {signups.count} signups, top plan {plans.rows[0]?.value ?? "none"}, {daily.points.length} active days,{" "}
       {active.mau} monthly users
     </p>
   );
@@ -110,8 +114,11 @@ Returns `{ rows, truncated }`; `truncated` is `true` when the rollup read hit it
 
 ```ts
 // signature
-useTimeseries(ref: FunctionReference<"query", "public", any, TimeseriesPoint[]>, args | "skip"): TimeseriesPoint[] | undefined
+useTimeseries(ref: FunctionReference<"query", "public", any, TimeseriesResult>, args | "skip"): TimeseriesResult | undefined
 ```
+
+Returns `{ points, truncated }`; `truncated` is `true` when the rollup read hit its 10,000-row
+cap and newer buckets are missing (see [`timeseries`](./client-sdk.md#timeseries)).
 
 ## useUniques
 
@@ -119,6 +126,10 @@ useTimeseries(ref: FunctionReference<"query", "public", any, TimeseriesPoint[]>,
 // signature
 useUniques(ref: FunctionReference<"query", "public", any, UniquesView>, args | "skip"): UniquesView | undefined
 ```
+
+Returns `{ dau, wau, mau, trend, truncated }`; `truncated` is `true` when the read hit its
+10,000-subject cap, and then `wau`, `mau` and `trend` are lower bounds (see
+[`uniques`](./client-sdk.md#uniques)).
 
 ## MetricArgs
 
@@ -152,4 +163,4 @@ These four interfaces document the args a host query is expected to accept. The 
 enforce them: the args type comes from the query reference you pass.
 
 The entry also re-exports the types `Range`, `Where`, `Granularity`, `MetricResult`, `TopRow`,
-`TopResult`, `TimeseriesPoint` and `UniquesView` (see [Client SDK](./client-sdk.md#types)).
+`TopResult`, `TimeseriesPoint`, `TimeseriesResult` and `UniquesView` (see [Client SDK](./client-sdk.md#types)).
