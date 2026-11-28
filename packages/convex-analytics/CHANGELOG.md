@@ -37,8 +37,8 @@ takes longer on large `rollups` and `subjects` tables.
   `sessionRef`, `dedupeKey`, dimensions and config keys; prop keys Convex cannot store;
   non-scalar REST `props` values; non-positive or non-integer `limit`, `periods` and
   `numItems`; non-finite `distribution` buckets; and empty, blank or malformed `list` cursors.
-  A negative `top` limit used to return all but the last rows; non-finite timestamps used to
-  create `NaN` rollup buckets.
+  A negative `top` limit used to return all but the last rows; a `NaN` or infinite `ts` used to
+  create a `NaN` or infinite rollup bucket.
 - `configure` rejects non-positive `retentionDays` and `sessionIdleMs`, which would otherwise
   make `prune` delete every event or `closeSessions` close every session.
 - Inherited keys such as `constructor` are no longer rolled up as dimensions.
@@ -57,10 +57,10 @@ takes longer on large `rollups` and `subjects` tables.
   event's `_creationTime` as a tie-break, so paging returns every event exactly once. A
   `cursor: ""` no longer restarts from the newest page.
 - The REST routes return `400 { error, code }` for typed input errors, including nested `props`
-  values and non-numeric `from`, `to` or `limit` (blank or malformed values used to widen the
-  range silently), and `400 { error }` for non-object bodies and malformed `dimensions` /
-  `granularities` / `props`; a malformed stored `apiKeys` value returns `500` with a clear
-  message instead of an unhandled exception.
+  values and blank or non-numeric `from`, `to` or `limit` (which used to be misread silently),
+  and `400 { error }` for non-object bodies and malformed `dimensions` / `granularities` /
+  `props`; a malformed stored `apiKeys` value returns `500` with a clear message instead of an
+  unhandled exception.
 - Add `.js` extensions to every relative import in `src/` so `@vllnt/convex-analytics/test`
   type-checks under `moduleResolution: nodenext`.
 - The package build can no longer ship stale or missing `README.md`, `LICENSE`, `llms.txt` or
@@ -90,8 +90,8 @@ takes longer on large `rollups` and `subjects` tables.
     the first page, then the previous `continueCursor`. A bare-timestamp cursor from an earlier
     version still works;
   - REST: blank or non-numeric `from`, `to` or `limit`, and a `granularities` that is not an
-    array of `minute` / `hour` / `day`, now return `400` (they used to widen the range, fall
-    back to the default `limit`, or fall back to `["day"]`): send valid values.
+    array of `minute` / `hour` / `day`, now return `400` (they used to be misread silently or,
+    for an unknown granularity, fail with `500`): send valid values.
 - `list` `continueCursor` is now `<ts>:<_creationTime>` (was `<ts>`); treat it as opaque and
   pass it back unchanged.
 - Node: `engines.node` is now `>=20` (was `>=18`), because `convex` 1.45.0, the lowest version

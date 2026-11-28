@@ -260,13 +260,15 @@ describe("list pages through events that share a ts", () => {
     }
     expect(seen).toEqual([3, 2, 1, 0]);
 
-    // A real backend gives `_creationTime` a fractional part; a cursor just above the newest
-    // event's `_creationTime` must parse and resume with that event.
+    // A real backend gives `_creationTime` a fractional part. A fractional cursor between the
+    // two newest events must resume after the newest (n=3); a rejected, truncated or ignored
+    // cursor fails.
     const all = await list(null, 10);
-    const newest = all.page[0]!;
-    const fractional = `${newest.ts}:${newest._creationTime + 0.25}`;
-    const res = await list(fractional, 10);
-    expect(res.page.map((e) => e.props["n"])).toEqual([3, 2, 1, 0]);
+    const between = all.page[1]!._creationTime + 0.0005;
+    expect(Number.isInteger(between)).toBe(false);
+    expect(between).toBeLessThan(all.page[0]!._creationTime);
+    const res = await list(`${all.page[0]!.ts}:${between}`, 10);
+    expect(res.page.map((e) => e.props["n"])).toEqual([2, 1, 0]);
   });
 
   it("still accepts an older ts-only cursor and resumes strictly before that ts", async () => {
