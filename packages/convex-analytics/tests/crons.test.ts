@@ -81,9 +81,9 @@ describe("prune", () => {
     });
     expect(page.page).toHaveLength(1);
     expect(page.page[0]!.ts).toBe(fresh);
-    expect(await t.query(api.queries.metric, { scope: "s", name: "e" })).toBe(2);
+    expect((await t.query(api.queries.metric, { scope: "s", name: "e" })).count).toBe(2);
     // The day rollup rows survive too, not only the lifetime counter.
-    expect(await t.query(api.queries.metric, { scope: "s", name: "e", range: {} })).toBe(2);
+    expect((await t.query(api.queries.metric, { scope: "s", name: "e", range: {} })).count).toBe(2);
     const rollups = await t.run(async (ctx) =>
       ctx.db
         .query("rollups")
@@ -323,20 +323,20 @@ describe("backfill", () => {
       scope: "s", name: "e", props: { plan: "pro" }, ts: D(1),
       dimensions: [], granularities: ["day"],
     });
-    expect(await t.query(api.queries.top, { scope: "s", name: "e", dimension: "plan" })).toEqual([]);
+    expect((await t.query(api.queries.top, { scope: "s", name: "e", dimension: "plan" })).rows).toEqual([]);
 
     const res = await t.mutation(internal.internal_mutations.backfill, {
       scope: "s", name: "e", dimensions: ["plan", "missing"], granularities: ["hour", "day"],
     });
     expect(res.events).toBe(2);
-    expect(await t.query(api.queries.top, { scope: "s", name: "e", dimension: "plan" }))
+    expect((await t.query(api.queries.top, { scope: "s", name: "e", dimension: "plan" })).rows)
       .toEqual([{ value: "pro", count: 2 }]);
 
     const again = await t.mutation(internal.internal_mutations.backfill, {
       scope: "s", name: "e", dimensions: ["plan"], granularities: [],
     });
     expect(again.events).toBe(2);
-    expect(await t.query(api.queries.top, { scope: "s", name: "e", dimension: "plan" }))
+    expect((await t.query(api.queries.top, { scope: "s", name: "e", dimension: "plan" })).rows)
       .toEqual([{ value: "pro", count: 2 }]);
   });
 
@@ -353,10 +353,10 @@ describe("backfill", () => {
     await t.mutation(internal.internal_mutations.backfill, {
       scope: "s", name: "e", dimensions: [], granularities: ["day"],
     });
-    expect(await t.query(api.queries.metric, { scope: "s", name: "e" })).toBe(2);
-    expect(await t.query(api.queries.metric, { scope: "s", name: "e", range: {} })).toBe(1);
+    expect((await t.query(api.queries.metric, { scope: "s", name: "e" })).count).toBe(2);
+    expect((await t.query(api.queries.metric, { scope: "s", name: "e", range: {} })).count).toBe(1);
     expect(
-      await t.query(api.queries.metric, { scope: "s", name: "e", range: { to: old } }),
+      (await t.query(api.queries.metric, { scope: "s", name: "e", range: { to: old } })).count,
     ).toBe(0);
   });
 });

@@ -60,7 +60,7 @@ export const signup = mutation({
 export const signupsByPlan = query({
   args: {},
   returns: v.array(v.object({ value: v.string(), count: v.number() })),
-  handler: async (ctx) => await analytics.top(ctx, "signup", "plan"),
+  handler: async (ctx) => (await analytics.top(ctx, "signup", "plan")).rows,
 });
 ```
 
@@ -82,14 +82,14 @@ Full reference: [docs/client-sdk.md](docs/client-sdk.md) (main entry, `./convex.
 | --- | --- | --- |
 | [`AnalyticsClient`](docs/client-sdk.md#analyticsclient) | `@vllnt/convex-analytics` | Host client: `new AnalyticsClient<TProps>(components.analytics, config?)` |
 | [`track(ctx, name, opts?)`](docs/client-sdk.md#track) | `AnalyticsClient` method, mutation | Store one event and bump its rollups; returns `"tracked"`, `"dropped"` or `"duplicate"` |
-| [`metric(ctx, name, opts?)`](docs/client-sdk.md#metric) | `AnalyticsClient` method, query | Event count, optionally in a `range` and filtered by one dimension value |
-| [`top(ctx, name, dimension, opts?)`](docs/client-sdk.md#top) | `AnalyticsClient` method, query | Values of one dimension ranked by count |
+| [`metric(ctx, name, opts?)`](docs/client-sdk.md#metric) | `AnalyticsClient` method, query | `{ count, truncated }`: event count, optionally in a `range` and filtered by one dimension value (rollup path reads at most 10,000 rows) |
+| [`top(ctx, name, dimension, opts?)`](docs/client-sdk.md#top) | `AnalyticsClient` method, query | `{ rows, truncated }`: values of one dimension ranked by count, from at most 10,000 rollup rows |
 | [`timeseries(ctx, name, opts)`](docs/client-sdk.md#timeseries) | `AnalyticsClient` method, query | Counts per minute, hour or day bucket |
 | [`uniques(ctx, opts)`](docs/client-sdk.md#uniques) | `AnalyticsClient` method, query | Distinct subjects: `dau`, `wau`, `mau`, `trend` |
-| [`funnel(ctx, steps, opts)`](docs/client-sdk.md#funnel) | `AnalyticsClient` method, query | Ordered step conversion per `subjectRef` |
-| [`retention(ctx, opts)`](docs/client-sdk.md#retention) | `AnalyticsClient` method, query | Cohorts by first-seen bucket |
-| [`distribution(ctx, name, measure, opts)`](docs/client-sdk.md#distribution) | `AnalyticsClient` method, query | Histogram of a numeric prop |
-| [`list(ctx, name, paginationOpts, opts?)`](docs/client-sdk.md#list) | `AnalyticsClient` method, query | One page of raw events, newest first |
+| [`funnel(ctx, steps, opts)`](docs/client-sdk.md#funnel) | `AnalyticsClient` method, query | `{ steps, truncated }`: ordered step conversion per `subjectRef`, at most 10,000 events per step |
+| [`retention(ctx, opts)`](docs/client-sdk.md#retention) | `AnalyticsClient` method, query | `{ cohorts, truncated }`: cohorts by first-seen bucket, from at most 10,000 subjects |
+| [`distribution(ctx, name, measure, opts)`](docs/client-sdk.md#distribution) | `AnalyticsClient` method, query | Histogram of a numeric prop, with `truncated`, from at most 50,000 events |
+| [`list(ctx, name, paginationOpts, opts?)`](docs/client-sdk.md#list) | `AnalyticsClient` method, query | One page of raw events, newest first; `numItems` clamped to 1,000 |
 | [`configure(ctx, opts?)`](docs/client-sdk.md#configure) | `AnalyticsClient` method, mutation | Store `retentionDays` / `sessionIdleMs` for the crons |
 | [`AnalyticsConfig`](docs/client-sdk.md#analyticsconfig) | `@vllnt/convex-analytics` (type) | Constructor options |
 | [`TrackOpts`](docs/client-sdk.md#trackopts) | `@vllnt/convex-analytics` (type) | Options of `track` |
@@ -99,13 +99,17 @@ Full reference: [docs/client-sdk.md](docs/client-sdk.md) (main entry, `./convex.
 | [`Granularity`](docs/client-sdk.md#granularity) | `@vllnt/convex-analytics`, `./react` (type) | `"minute" \| "hour" \| "day"` |
 | [`Range`](docs/client-sdk.md#range) | `@vllnt/convex-analytics`, `./react` (type) | `{ from?, to? }` in epoch milliseconds |
 | [`Where`](docs/client-sdk.md#where) | `@vllnt/convex-analytics`, `./react` (type) | `{ dim, val }`: one dimension equals one value |
+| [`MetricResult`](docs/client-sdk.md#metricresult) | `@vllnt/convex-analytics`, `./react` (type) | `{ count, truncated }` |
 | [`TopRow`](docs/client-sdk.md#toprow) | `@vllnt/convex-analytics`, `./react` (type) | `{ value, count }` |
+| [`TopResult`](docs/client-sdk.md#topresult) | `@vllnt/convex-analytics`, `./react` (type) | `{ rows, truncated }` |
 | [`TimeseriesPoint`](docs/client-sdk.md#timeseriespoint) | `@vllnt/convex-analytics`, `./react` (type) | `{ bucket, count }` |
 | [`UniquesView`](docs/client-sdk.md#uniquesview) | `@vllnt/convex-analytics`, `./react` (type) | `{ dau, wau, mau, trend }` |
 | [`FunnelStep`](docs/client-sdk.md#funnelstep) | `@vllnt/convex-analytics` (type) | `{ name, count, rate }` |
+| [`FunnelResult`](docs/client-sdk.md#funnelresult) | `@vllnt/convex-analytics` (type) | `{ steps, truncated }` |
 | [`RetentionCohort`](docs/client-sdk.md#retentioncohort) | `@vllnt/convex-analytics` (type) | `{ cohort, size, retained }` |
+| [`RetentionResult`](docs/client-sdk.md#retentionresult) | `@vllnt/convex-analytics` (type) | `{ cohorts, truncated }` |
 | [`DistributionBin`](docs/client-sdk.md#distributionbin) | `@vllnt/convex-analytics` (type) | `{ upper, count }` |
-| [`DistributionView`](docs/client-sdk.md#distributionview) | `@vllnt/convex-analytics` (type) | `{ bins, overflow, count, sum }` |
+| [`DistributionView`](docs/client-sdk.md#distributionview) | `@vllnt/convex-analytics` (type) | `{ bins, overflow, count, sum, truncated }` |
 | [`PaginationOpts`](docs/client-sdk.md#paginationopts) | `@vllnt/convex-analytics` (type) | `{ numItems, cursor }` |
 | [`EventPage`](docs/client-sdk.md#eventpage) | `@vllnt/convex-analytics` (type) | `{ page, isDone, continueCursor }` |
 | [`EventView`](docs/client-sdk.md#eventview) | `@vllnt/convex-analytics` (type) | One raw event returned by `list` |
@@ -125,8 +129,8 @@ Full reference: [docs/client-sdk.md](docs/client-sdk.md) (main entry, `./convex.
 | [`trackPageview`](docs/web-preset.md#trackpageview) | `@vllnt/convex-analytics/web` | Build web props and `track` a `"page_view"` event |
 | [`TrackPageviewOpts`](docs/web-preset.md#trackpageviewopts) | `@vllnt/convex-analytics/web` (type) | Options of `trackPageview` |
 | [`Utm`](docs/web-preset.md#utm) | `@vllnt/convex-analytics/web` (type) | `{ source?, medium?, campaign? }` |
-| [`useMetric`](docs/react.md#usemetric) | `@vllnt/convex-analytics/react` | Reactive `metric` through a host query |
-| [`useTop`](docs/react.md#usetop) | `@vllnt/convex-analytics/react` | Reactive `top` through a host query |
+| [`useMetric`](docs/react.md#usemetric) | `@vllnt/convex-analytics/react` | Reactive `metric` (`{ count, truncated }`) through a host query |
+| [`useTop`](docs/react.md#usetop) | `@vllnt/convex-analytics/react` | Reactive `top` (`{ rows, truncated }`) through a host query |
 | [`useTimeseries`](docs/react.md#usetimeseries) | `@vllnt/convex-analytics/react` | Reactive `timeseries` through a host query |
 | [`useUniques`](docs/react.md#useuniques) | `@vllnt/convex-analytics/react` | Reactive `uniques` through a host query |
 | [`MetricArgs`](docs/react.md#metricargs) | `@vllnt/convex-analytics/react` (type) | Expected args of the host `metric` query |
@@ -157,7 +161,7 @@ export const proSignups = query({
   handler: async (ctx, { from, to }) => {
     const range = { from, to };
     const where = { dim: "plan", val: "pro" };
-    const total = await analytics.metric(ctx, "signup", { range, where });
+    const { count: total } = await analytics.metric(ctx, "signup", { range, where });
     const daily = await analytics.timeseries(ctx, "signup", { granularity: "day", range, where });
     return { total, daily };
   },
@@ -211,8 +215,8 @@ export const insights = query({
   returns: v.object({ checkoutRate: v.number(), cohorts: v.number(), underOneMinute: v.number() }),
   handler: async (ctx, { from, to }) => {
     const range = { from, to };
-    const steps = await analytics.funnel(ctx, ["view", "add_to_cart", "checkout"], { range });
-    const cohorts = await analytics.retention(ctx, { cohortRange: range, periods: 7 });
+    const { steps } = await analytics.funnel(ctx, ["view", "add_to_cart", "checkout"], { range });
+    const { cohorts } = await analytics.retention(ctx, { cohortRange: range, periods: 7 });
     const times = await analytics.distribution(ctx, "solved", "seconds", {
       buckets: [60, 300, 900],
       range,
@@ -240,7 +244,7 @@ const analytics = new AnalyticsClient(components.analytics);
 
 export const metric = query({
   args: { name: v.string() },
-  returns: v.number(),
+  returns: v.object({ count: v.number(), truncated: v.boolean() }),
   handler: async (ctx, { name }) => await analytics.metric(ctx, name),
 });
 ```
@@ -252,8 +256,8 @@ import { useMetric } from "@vllnt/convex-analytics/react";
 import { api } from "../convex/_generated/api";
 
 export function SignupCount() {
-  const count = useMetric(api.dashboard.metric, { name: "signup" });
-  return <p>{count === undefined ? "Loading" : `${String(count)} signups`}</p>;
+  const metric = useMetric(api.dashboard.metric, { name: "signup" });
+  return <p>{metric === undefined ? "Loading" : `${String(metric.count)} signups`}</p>;
 }
 ```
 
@@ -429,11 +433,17 @@ them as `400 { "error", "code" }`. Branch on `data.code`.
 - `timeseries` returns only buckets that have events; it does not fill gaps with zeros.
 - `metric` without `range` and `where` reads a lifetime counter (16 shards) that `prune` and
   `backfill` never change.
-- `top`: `limit` defaults to 20 and is capped at 100. It reads every `day` rollup row of the
-  event name in the range (all dimensions), so its cost grows with the number of dimension values.
-- `metric`, `top`, `timeseries` and `uniques` collect all matching rows, and `list` reads
-  `numItems` events per page; very wide ranges, or a very large `numItems` over many events, can
-  hit Convex's per-function read and time limits: narrow the range or use a smaller `numItems`.
+- Capped reads tell you when they were cut short: `metric`, `top`, `funnel`, `retention` and
+  `distribution` return `truncated: boolean`, which is `true` only when more rows matched than
+  the cap (reaching the cap exactly is not flagged). The result then covers the oldest rows
+  read; narrow the range. REST `GET /metric` and `GET /top` return the same flag.
+- `metric` (except the lifetime counter) and `top` read at most 10,000 rollup rows, oldest
+  bucket first. `metric` with a `range` or `where` reads one row per day bucket of that series.
+  `top` without range bounds reads only that dimension's rows (one per value per day); with a
+  `from` or `to` it reads every dimension's rows of the buckets in range.
+- `top`: `limit` defaults to 20 and is capped at 100.
+- `timeseries` and `uniques` collect all matching rows; very wide ranges can hit Convex's
+  per-function read and time limits: narrow the range.
 - `funnel` reads at most 10,000 events per step, oldest first, and skips events without
   `subjectRef`. Default range: the 30 days before `range.to` (or now).
 - `retention` reads at most 10,000 subjects and caps `periods` at 30. A subject counts only in
@@ -446,7 +456,8 @@ them as `400 { "error", "code" }`. Branch on `data.code`.
   `range.to` is not counted. Default range: the 30 days before `range.to`.
 - `distribution` reads at most 50,000 events, oldest first, then applies `where`; non-numeric
   measure values are ignored. Default `range.from` is 0.
-- `list` has no page-size cap (`numItems` is read as given).
+- `list` clamps `numItems` to 1,000: a larger value returns a 1,000-event page without an
+  error, and `continueCursor` continues from there.
 - `retentionDays` (default 90) and `sessionIdleMs` (default 30 minutes) take effect only after
   `configure`; until then the crons use the defaults. `configure` also stores `sampleRate`,
   but nothing reads it: `track` uses the client's `sampleRate`. `configSet` accepts only values
@@ -458,9 +469,10 @@ them as `400 { "error", "code" }`. Branch on `data.code`.
   `analytics:close-sessions`) every 30 minutes; each deletes or closes at
   most 500 rows per run and reschedules itself, and they page through scopes 100 at a time.
 - `backfill` reads at most 50,001 events and throws if there are more than 50,000.
-- The `funnel`, `retention`, `distribution` and `backfill` caps are upper bounds: Convex's own
-  per-function limits on documents read and execution time can end the call earlier, so narrow
-  the range (or, for `backfill`, the retained events) when a call fails.
+- The `metric`, `top`, `funnel`, `retention`, `distribution` and `backfill` caps are upper
+  bounds: Convex's own per-function limits on documents read and execution time can end the call
+  earlier (a `funnel` reads up to 10,000 events per step, and 50,000 `distribution` events can
+  exceed them), so narrow the range (or, for `backfill`, the retained events) when a call fails.
 - REST routes exist only when the component is mounted with `httpPrefix` (it must start with
   `/`). `GET /metric` ignores `dim` without `val` (and the reverse). `POST /track` ignores a
   `ts`, `subjectRef`, `sessionRef`, `dedupeKey` or `sampleRate` of the wrong type instead of

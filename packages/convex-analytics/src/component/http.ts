@@ -171,14 +171,14 @@ export const metricEndpoint = handle(async (ctx, request) => {
   const dim = params.get("dim");
   const val = params.get("val");
 
-  const count = await ctx.runQuery(api.queries.metric as never, {
+  const result = await ctx.runQuery(api.queries.metric as never, {
     scope,
     name,
     range: range(params),
     where: dim !== null && val !== null ? { dim, val } : undefined,
   } as never);
 
-  return json({ name, count });
+  return json(Object.assign({ name }, result));
 });
 
 export const topEndpoint = handle(async (ctx, request) => {

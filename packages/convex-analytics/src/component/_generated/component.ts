@@ -86,6 +86,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
           count: number;
           overflow: number;
           sum: number;
+          truncated: boolean;
         },
         Name
       >;
@@ -97,7 +98,10 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
           scope: string;
           steps: Array<string>;
         },
-        Array<{ count: number; name: string; rate: number }>,
+        {
+          steps: Array<{ count: number; name: string; rate: number }>;
+          truncated: boolean;
+        },
         Name
       >;
       list: FunctionReference<
@@ -135,7 +139,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
           scope: string;
           where?: { dim: string; val: string | number | boolean | null };
         },
-        number,
+        { count: number; truncated: boolean },
         Name
       >;
       retention: FunctionReference<
@@ -147,7 +151,14 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
           periods: number;
           scope: string;
         },
-        Array<{ cohort: number; retained: Array<number>; size: number }>,
+        {
+          cohorts: Array<{
+            cohort: number;
+            retained: Array<number>;
+            size: number;
+          }>;
+          truncated: boolean;
+        },
         Name
       >;
       timeseries: FunctionReference<
@@ -173,7 +184,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
           range?: { from?: number; to?: number };
           scope: string;
         },
-        Array<{ count: number; value: string }>,
+        { rows: Array<{ count: number; value: string }>; truncated: boolean },
         Name
       >;
       uniques: FunctionReference<

@@ -32,13 +32,13 @@ describe("AnalyticsClient", () => {
     );
     expect(result).toBe("tracked");
 
-    const total = await t.run(async (ctx) => analytics.metric(ctx, "signup"));
+    const total = await t.run(async (ctx) => (await analytics.metric(ctx, "signup")).count);
     expect(total).toBe(1);
 
-    const top = await t.run(async (ctx) => analytics.top(ctx, "signup", "plan"));
+    const top = await t.run(async (ctx) => (await analytics.top(ctx, "signup", "plan")).rows);
     expect(top).toEqual([{ value: "pro", count: 1 }]);
 
-    const other = await t.run(async (ctx) => analytics.metric(ctx, "signup", { scope: "tenant-b" }));
+    const other = await t.run(async (ctx) => (await analytics.metric(ctx, "signup", { scope: "tenant-b" })).count);
     expect(other).toBe(0);
   });
 
@@ -57,7 +57,7 @@ describe("AnalyticsClient", () => {
     const analytics = makeClient({ sampleRate: 1 });
     const r = await t.run(async (ctx) => analytics.track(ctx, "e", { scope: "x", ts: D(1) }));
     expect(r).toBe("tracked");
-    expect(await t.run(async (ctx) => analytics.metric(ctx, "e", { scope: "x" }))).toBe(1);
+    expect(await t.run(async (ctx) => (await analytics.metric(ctx, "e", { scope: "x" })).count)).toBe(1);
   });
 
   it("metric supports range + where", async () => {
@@ -71,9 +71,9 @@ describe("AnalyticsClient", () => {
       await t.run(async (ctx) =>
         analytics.metric(ctx, "e", { range: { from: D(1), to: D(2) } }),
       ),
-    ).toBe(1);
+    ).toEqual({ count: 1, truncated: false });
     expect(
-      await t.run(async (ctx) => analytics.metric(ctx, "e", { where: { dim: "plan", val: "pro" } })),
+      await t.run(async (ctx) => (await analytics.metric(ctx, "e", { where: { dim: "plan", val: "pro" } })).count),
     ).toBe(1);
   });
 
@@ -98,12 +98,14 @@ describe("AnalyticsClient", () => {
     const f = await t.run(async (ctx) =>
       analytics.funnel(ctx, ["visit", "buy"], { range: { from: D(1), to: D(3) } }),
     );
-    expect(f[1]!.count).toBe(1);
+    expect(f.steps[1]!.count).toBe(1);
+    expect(f.truncated).toBe(false);
 
     const r = await t.run(async (ctx) =>
       analytics.retention(ctx, { cohortRange: { from: D(1), to: D(3) }, periods: 2 }),
     );
-    expect(r.length).toBeGreaterThanOrEqual(1);
+    expect(r.cohorts.length).toBeGreaterThanOrEqual(1);
+    expect(r.truncated).toBe(false);
 
     const page = await t.run(async (ctx) =>
       analytics.list(ctx, "visit", { numItems: 10, cursor: null }),
@@ -157,7 +159,7 @@ describe("AnalyticsClient", () => {
     const t = initConvexTest();
     const analytics = makeClient({ sampleRate: 0 });
     expect(await t.run(async (ctx) => analytics.track(ctx, "e", { ts: D(1) }))).toBe("dropped");
-    expect(await t.run(async (ctx) => analytics.metric(ctx, "e"))).toBe(0);
+    expect(await t.run(async (ctx) => (await analytics.metric(ctx, "e")).count)).toBe(0);
   });
 
   it("rolls up a pageview end to end with trackPageview and webDimensions", async () => {
@@ -172,11 +174,11 @@ describe("AnalyticsClient", () => {
       }),
     );
     expect(result).toBe("tracked");
-    expect(await t.run(async (ctx) => analytics.top(ctx, "page_view", "device")))
+    expect(await t.run(async (ctx) => (await analytics.top(ctx, "page_view", "device")).rows))
       .toEqual([{ value: "mobile", count: 1 }]);
-    expect(await t.run(async (ctx) => analytics.top(ctx, "page_view", "country")))
+    expect(await t.run(async (ctx) => (await analytics.top(ctx, "page_view", "country")).rows))
       .toEqual([{ value: "FR", count: 1 }]);
     // city is stored on the event but is not a web dimension, so it has no rollup.
-    expect(await t.run(async (ctx) => analytics.top(ctx, "page_view", "city"))).toEqual([]);
+    expect(await t.run(async (ctx) => (await analytics.top(ctx, "page_view", "city")).rows)).toEqual([]);
   });
 });

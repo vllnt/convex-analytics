@@ -30,7 +30,7 @@ describe("track input validation", () => {
   it.each([NaN, Infinity, -Infinity])("rejects ts=%s and stores nothing", async (ts) => {
     const t = initConvexTest();
     await expectCode(t.mutation(api.mutations.track, { ...base, ts }), "INVALID_TIMESTAMP");
-    expect(await t.query(api.queries.metric, { scope: "s", name: "e" })).toBe(0);
+    expect((await t.query(api.queries.metric, { scope: "s", name: "e" })).count).toBe(0);
     expect(
       await t.query(api.queries.timeseries, {
         scope: "s",
@@ -78,10 +78,10 @@ describe("track input validation", () => {
       granularities: ["day"],
     });
     expect(
-      await t.query(api.queries.top, { scope: "s", name: "e", dimension: "constructor" }),
+      (await t.query(api.queries.top, { scope: "s", name: "e", dimension: "constructor" })).rows,
     ).toEqual([]);
     expect(
-      await t.query(api.queries.top, { scope: "s", name: "e", dimension: "plan" }),
+      (await t.query(api.queries.top, { scope: "s", name: "e", dimension: "plan" })).rows,
     ).toEqual([{ value: "pro", count: 1 }]);
   });
 });
@@ -176,12 +176,12 @@ describe("query input validation", () => {
         ts: D(1),
       });
     }
-    const rows = await t.query(api.queries.top, {
+    const rows = (await t.query(api.queries.top, {
       scope: "s",
       name: "e",
       dimension: "plan",
       limit: 2,
-    });
+    })).rows;
     expect(rows).toHaveLength(2);
   });
 
@@ -240,9 +240,9 @@ describe("range reads only load the requested buckets", () => {
       });
     }
     const range = { from: D(2), to: D(2) };
-    expect(await t.query(api.queries.metric, { scope: "s", name: "e", range })).toBe(1);
+    expect((await t.query(api.queries.metric, { scope: "s", name: "e", range })).count).toBe(1);
     expect(
-      await t.query(api.queries.top, { scope: "s", name: "e", dimension: "plan", range }),
+      (await t.query(api.queries.top, { scope: "s", name: "e", dimension: "plan", range })).rows,
     ).toEqual([{ value: "p2", count: 1 }]);
     const points = await t.query(api.queries.timeseries, {
       scope: "s",
@@ -297,7 +297,7 @@ describe("HTTP input handling", () => {
       error: "ts must be a finite number",
       code: "INVALID_TIMESTAMP",
     });
-    expect(await t.query(api.queries.metric, { scope: "s", name: "e" })).toBe(0);
+    expect((await t.query(api.queries.metric, { scope: "s", name: "e" })).count).toBe(0);
   });
 
   it("400s on a prop key Convex cannot store instead of failing the action", async () => {

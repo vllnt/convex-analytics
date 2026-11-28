@@ -11,11 +11,12 @@ import type {
   Where,
   TrackOpts,
   TrackResult,
-  TopRow,
+  MetricResult,
+  TopResult,
   TimeseriesPoint,
   UniquesView,
-  FunnelStep,
-  RetentionCohort,
+  FunnelResult,
+  RetentionResult,
   DistributionView,
   PaginationOpts,
   EventPage,
@@ -27,11 +28,15 @@ export type {
   Where,
   TrackOpts,
   TrackResult,
+  MetricResult,
   TopRow,
+  TopResult,
   TimeseriesPoint,
   UniquesView,
   FunnelStep,
+  FunnelResult,
   RetentionCohort,
+  RetentionResult,
   DistributionBin,
   DistributionView,
   PaginationOpts,
@@ -81,7 +86,7 @@ const DEFAULT_SCOPE = "default";
  *   granularities: ["hour", "day"],
  * });
  * await analytics.track(ctx, "signup", { subjectRef: userId, props: { plan: "pro" } });
- * const total = await analytics.metric(ctx, "signup");
+ * const { count } = await analytics.metric(ctx, "signup");
  * ```
  *
  * @see https://oss.vllnt.com/packages/convex-analytics
@@ -128,36 +133,41 @@ export class AnalyticsClient<TProps extends Props = Props> {
   }
 
   /**
-   * Event count. Without `range` and `where`: the lifetime counter. With either: the sum of the
-   * matching `day` rollup rows (`0` when `granularities` leaves out `"day"`).
+   * Event count as `{ count, truncated }`. Without `range` and `where`: the lifetime counter
+   * (`truncated` is always `false`). With either: the sum of at most 10000 matching `day` rollup
+   * rows, oldest first (`0` when `granularities` leaves out `"day"`); `truncated` is `true` when
+   * more rows match.
    */
   async metric(
     ctx: QueryCtx,
     name: string,
     opts: { range?: Range; where?: Where; scope?: string } = {},
-  ): Promise<number> {
+  ): Promise<MetricResult> {
     return (await ctx.runQuery(this.component.queries.metric as never, {
       scope: opts.scope ?? this.scope,
       name,
       range: opts.range,
       where: opts.where,
-    } as never)) as number;
+    } as never)) as MetricResult;
   }
 
-  /** Top values of one dimension from `day` rollups, by count (`limit` default 20, max 100). */
+  /**
+   * Top values of one dimension from at most 10000 `day` rollup rows, by count (`limit` default
+   * 20, max 100), as `{ rows, truncated }`; `truncated` is `true` when more rows match.
+   */
   async top(
     ctx: QueryCtx,
     name: string,
     dimension: string,
     opts: { range?: Range; limit?: number; scope?: string } = {},
-  ): Promise<TopRow[]> {
+  ): Promise<TopResult> {
     return (await ctx.runQuery(this.component.queries.top as never, {
       scope: opts.scope ?? this.scope,
       name,
       dimension,
       range: opts.range,
       limit: opts.limit,
-    } as never)) as TopRow[];
+    } as never)) as TopResult;
   }
 
   /** Per-bucket counts at one granularity; only buckets with events are returned. */
@@ -192,22 +202,26 @@ export class AnalyticsClient<TProps extends Props = Props> {
     } as never)) as UniquesView;
   }
 
-  /** Ordered step conversion keyed by `subjectRef`; needs at least 2 steps. */
+  /**
+   * Ordered step conversion keyed by `subjectRef`, as `{ steps, truncated }`; needs at least 2
+   * steps. Reads at most 10000 events per step; `truncated` is `true` when a step has more.
+   */
   async funnel(
     ctx: QueryCtx,
     steps: string[],
     opts: { range: Range; scope?: string },
-  ): Promise<FunnelStep[]> {
+  ): Promise<FunnelResult> {
     return (await ctx.runQuery(this.component.queries.funnel as never, {
       scope: opts.scope ?? this.scope,
       steps,
       range: opts.range,
-    } as never)) as FunnelStep[];
+    } as never)) as FunnelResult;
   }
 
   /**
-   * Cohorts by first-seen bucket; `retained[p]` is the share of the cohort whose last event falls
-   * in bucket `p + 1` after the cohort bucket (`periods` capped at 30).
+   * Cohorts by first-seen bucket, as `{ cohorts, truncated }`; `retained[p]` is the share of the
+   * cohort whose last event falls in bucket `p + 1` after the cohort bucket (`periods` capped at
+   * 30). Reads at most 10000 subjects; `truncated` is `true` when more match.
    */
   async retention(
     ctx: QueryCtx,
@@ -217,16 +231,19 @@ export class AnalyticsClient<TProps extends Props = Props> {
       granularity?: Granularity;
       scope?: string;
     },
-  ): Promise<RetentionCohort[]> {
+  ): Promise<RetentionResult> {
     return (await ctx.runQuery(this.component.queries.retention as never, {
       scope: opts.scope ?? this.scope,
       cohortRange: opts.cohortRange,
       periods: opts.periods,
       granularity: opts.granularity,
-    } as never)) as RetentionCohort[];
+    } as never)) as RetentionResult;
   }
 
-  /** Histogram of a numeric measure: ascending upper-bound bins + overflow. */
+  /**
+   * Histogram of a numeric measure: ascending upper-bound bins + overflow, from at most 50000
+   * events; `truncated` is `true` when more match.
+   */
   async distribution(
     ctx: QueryCtx,
     name: string,
@@ -243,7 +260,7 @@ export class AnalyticsClient<TProps extends Props = Props> {
     } as never)) as DistributionView;
   }
 
-  /** One page of raw events for an event name, newest first. */
+  /** One page of raw events for an event name, newest first; `numItems` is clamped to 1000. */
   async list(
     ctx: QueryCtx,
     name: string,

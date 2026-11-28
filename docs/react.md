@@ -26,13 +26,16 @@ const granularity = v.union(v.literal("minute"), v.literal("hour"), v.literal("d
 
 export const metric = query({
   args: { name: v.string(), range: v.optional(range) },
-  returns: v.number(),
+  returns: v.object({ count: v.number(), truncated: v.boolean() }),
   handler: async (ctx, args) => await analytics.metric(ctx, args.name, { range: args.range }),
 });
 
 export const top = query({
   args: { name: v.string(), dimension: v.string(), limit: v.optional(v.number()) },
-  returns: v.array(v.object({ value: v.string(), count: v.number() })),
+  returns: v.object({
+    rows: v.array(v.object({ value: v.string(), count: v.number() })),
+    truncated: v.boolean(),
+  }),
   handler: async (ctx, args) =>
     await analytics.top(ctx, args.name, args.dimension, { limit: args.limit }),
 });
@@ -76,7 +79,7 @@ export function Stats({ from, to }: { from: number; to: number }) {
   }
   return (
     <p>
-      {signups} signups, top plan {plans[0]?.value ?? "none"}, {daily.length} active days,{" "}
+      {signups.count} signups, top plan {plans.rows[0]?.value ?? "none"}, {daily.length} active days,{" "}
       {active.mau} monthly users
     </p>
   );
@@ -87,15 +90,21 @@ export function Stats({ from, to }: { from: number; to: number }) {
 
 ```ts
 // signature
-useMetric(ref: FunctionReference<"query", "public", any, number>, args | "skip"): number | undefined
+useMetric(ref: FunctionReference<"query", "public", any, MetricResult>, args | "skip"): MetricResult | undefined
 ```
+
+Returns `{ count, truncated }`; `truncated` is `true` when the rollup read hit its 10,000-row
+cap (see [`metric`](./client-sdk.md#metric)).
 
 ## useTop
 
 ```ts
 // signature
-useTop(ref: FunctionReference<"query", "public", any, TopRow[]>, args | "skip"): TopRow[] | undefined
+useTop(ref: FunctionReference<"query", "public", any, TopResult>, args | "skip"): TopResult | undefined
 ```
+
+Returns `{ rows, truncated }`; `truncated` is `true` when the rollup read hit its 10,000-row cap
+(see [`top`](./client-sdk.md#top)).
 
 ## useTimeseries
 
@@ -142,5 +151,5 @@ interface UniquesArgs { scope?: string; range: Range; granularity: Granularity }
 These four interfaces document the args a host query is expected to accept. The hooks do not
 enforce them: the args type comes from the query reference you pass.
 
-The entry also re-exports the types `Range`, `Where`, `Granularity`, `TopRow`,
-`TimeseriesPoint` and `UniquesView` (see [Client SDK](./client-sdk.md#types)).
+The entry also re-exports the types `Range`, `Where`, `Granularity`, `MetricResult`, `TopRow`,
+`TopResult`, `TimeseriesPoint` and `UniquesView` (see [Client SDK](./client-sdk.md#types)).

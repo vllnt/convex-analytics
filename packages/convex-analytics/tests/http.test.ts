@@ -62,7 +62,7 @@ describe("POST /track", () => {
     });
     expect(res.status).toBe(201);
     expect(await res.json()).toEqual({ result: "tracked" });
-    expect(await t.query(api.queries.metric, { scope: "default", name: "signup" })).toBe(1);
+    expect((await t.query(api.queries.metric, { scope: "default", name: "signup" })).count).toBe(1);
   });
 
   it("defaults granularities to [day] when omitted", async () => {
@@ -121,9 +121,9 @@ describe("GET query endpoints", () => {
 
   it("/top returns a breakdown (with and without limit), 400 without dimension or name", async () => {
     const res = await t.fetch("/top?name=view&dimension=plan&limit=5", { headers: auth });
-    expect(await res.json()).toEqual([{ value: "pro", count: 1 }]);
+    expect(await res.json()).toEqual({ rows: [{ value: "pro", count: 1 }], truncated: false });
     const noLimit = await t.fetch("/top?name=view&dimension=plan", { headers: auth });
-    expect(await noLimit.json()).toEqual([{ value: "pro", count: 1 }]);
+    expect(await noLimit.json()).toEqual({ rows: [{ value: "pro", count: 1 }], truncated: false });
     expect((await t.fetch("/top?name=view", { headers: auth })).status).toBe(400);
     expect((await t.fetch("/top?dimension=plan", { headers: auth })).status).toBe(400);
   });
@@ -196,15 +196,15 @@ describe("REST results, scope fallback and keys", () => {
     const duplicate = await post({ name: "e", dimensions: [], dedupeKey: "k" });
     expect(duplicate.status).toBe(201);
     expect(await duplicate.json()).toEqual({ result: "duplicate" });
-    expect(await t.query(api.queries.metric, { scope: "default", name: "e" })).toBe(1);
+    expect((await t.query(api.queries.metric, { scope: "default", name: "e" })).count).toBe(1);
   });
 
   it("falls back to the default scope for an empty or non-string scope", async () => {
     expect((await post({ name: "e", dimensions: [], scope: "" })).status).toBe(201);
     expect((await post({ name: "e", dimensions: [], scope: 7 })).status).toBe(201);
-    expect(await t.query(api.queries.metric, { scope: "default", name: "e" })).toBe(2);
+    expect((await t.query(api.queries.metric, { scope: "default", name: "e" })).count).toBe(2);
     const res = await t.fetch("/metric?name=e&scope=", { headers: auth });
-    expect(await res.json()).toEqual({ name: "e", count: 2 });
+    expect(await res.json()).toEqual({ name: "e", count: 2, truncated: false });
   });
 
   it("accepts any key of a multi-key apiKeys list", async () => {

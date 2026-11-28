@@ -53,3 +53,29 @@ export async function insertEvents(
     });
   }
 }
+
+/**
+ * Insert `count` `day` rollup rows of event `name` in scope `"s"` directly, one per day bucket
+ * from `start`, oldest first. `rows(i, bucket)` gives the `(dim, val, count)` rows of bucket `i`.
+ */
+export async function insertRollups(
+  t: TestConvex<typeof schema>,
+  name: string,
+  count: number,
+  start: number,
+  rows: (i: number) => Array<{ dim: string; val: string; count: number }>,
+): Promise<void> {
+  const CHUNK = 2500;
+  const DAY = 24 * 60 * 60 * 1000;
+  for (let from = 0; from < count; from += CHUNK) {
+    await t.run(async (ctx) => {
+      for (let i = from; i < Math.min(from + CHUNK, count); i++) {
+        for (const row of rows(i)) {
+          await ctx.db.insert("rollups", {
+            scope: "s", name, granularity: "day", bucket: start + i * DAY, ...row,
+          });
+        }
+      }
+    });
+  }
+}

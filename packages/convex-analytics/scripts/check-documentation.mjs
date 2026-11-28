@@ -42,10 +42,12 @@ const COMPILED = new Set(["ts", "tsx"]);
  */
 export const CAP_PHRASES = {
   "top:100": "`top`: `limit` defaults to 20 and is capped at 100",
-  "funnel:10000": "`funnel` reads at most 10000 events per step",
-  "retention:10000": "`retention` reads at most 10000 subjects",
+  "ROLLUP_READ_CAP:10000": "`metric` (except the lifetime counter) and `top` read at most 10000 rollup rows",
+  "FUNNEL_STEP_CAP:10000": "`funnel` reads at most 10000 events per step",
+  "RETENTION_SUBJECT_CAP:10000": "`retention` reads at most 10000 subjects",
   "retention:30": "caps `periods` at 30",
-  "distribution:50000": "`distribution` reads at most 50000 events",
+  "DISTRIBUTION_EVENT_CAP:50000": "`distribution` reads at most 50000 events",
+  "LIST_PAGE_CAP:1000": "`list` clamps `numItems` to 1000",
   "backfill:50001": "`backfill` reads at most 50001 events",
   "MAINTENANCE_CAP:500": "at most 500 rows per run",
   "SCOPE_BATCH:100": "page through scopes 100 at a time",

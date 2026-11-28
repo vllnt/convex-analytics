@@ -49,10 +49,22 @@ export interface TrackOpts<TProps extends Props = Props> {
 /** Outcome of a `track` call. */
 export type TrackResult = "tracked" | "dropped" | "duplicate";
 
+/** Result of `metric`. `truncated` is `true` when a read cap left out matching rollup rows. */
+export interface MetricResult {
+  count: number;
+  truncated: boolean;
+}
+
 /** A `(value, count)` breakdown row. */
 export interface TopRow {
   value: string;
   count: number;
+}
+
+/** Result of `top`. `truncated` is `true` when a read cap left out matching rollup rows. */
+export interface TopResult {
+  rows: TopRow[];
+  truncated: boolean;
 }
 
 /** A `(bucket, count)` timeseries point. */
@@ -76,11 +88,23 @@ export interface FunnelStep {
   rate: number;
 }
 
+/** Result of `funnel`. `truncated` is `true` when a read cap left out events of a step. */
+export interface FunnelResult {
+  steps: FunnelStep[];
+  truncated: boolean;
+}
+
 /** A retention cohort row. */
 export interface RetentionCohort {
   cohort: number;
   size: number;
   retained: number[];
+}
+
+/** Result of `retention`. `truncated` is `true` when a read cap left out subjects. */
+export interface RetentionResult {
+  cohorts: RetentionCohort[];
+  truncated: boolean;
 }
 
 /** A histogram bin: events whose measure is at or below `upper`. */
@@ -89,12 +113,16 @@ export interface DistributionBin {
   count: number;
 }
 
-/** Histogram of a numeric measure: bins by ascending upper bound + overflow. */
+/**
+ * Histogram of a numeric measure: bins by ascending upper bound + overflow. `truncated` is `true`
+ * when a read cap left out events.
+ */
 export interface DistributionView {
   bins: DistributionBin[];
   overflow: number;
   count: number;
   sum: number;
+  truncated: boolean;
 }
 
 /** A raw event as returned by `list`. */

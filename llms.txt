@@ -6,7 +6,11 @@ Mount it with `app.use()` and call it from your Convex functions through `Analyt
 `track` stores the raw event and increments rollup rows for the props keys you declare as
 `dimensions`; `metric`, `top` and `timeseries` read those rollups, `funnel` and `distribution`
 read retained raw events, `uniques` and `retention` read per-subject first/last-seen rows, and
-`list` pages raw events. Subjects, sessions and props are opaque host data; the component reads
+`list` pages raw events. Reads are bounded: `metric` (except the unfiltered lifetime counter)
+and `top` read at most 10,000 rollup rows, `funnel` 10,000 events per step, `retention` 10,000
+subjects, `distribution` 50,000 events, and each returns `truncated: boolean` (`metric` →
+`{ count, truncated }`, `top` → `{ rows, truncated }`, `funnel` → `{ steps, truncated }`,
+`retention` → `{ cohorts, truncated }`); `list` clamps `numItems` to 1,000. Subjects, sessions and props are opaque host data; the component reads
 no auth. Opt-in entries: `@vllnt/convex-analytics/web` (web dimensions, user-agent and geo
 helpers), `@vllnt/convex-analytics/react` (hooks), `@vllnt/convex-analytics/test` (convex-test
 helper). Peer dependency: `convex@^1.45.0` (`react@>=18` optional, imported only by `./react`;

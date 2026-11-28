@@ -47,8 +47,14 @@ export const eventView = v.object({
   dedupeKey: v.optional(v.string()),
 });
 
+/** `metric` result: the count, and whether a read cap cut it short. */
+export const metricView = v.object({ count: v.number(), truncated: v.boolean() });
+
 /** A `(value, count)` pair for `top` breakdowns. */
 export const topRow = v.object({ value: v.string(), count: v.number() });
+
+/** `top` result: ranked rows, and whether a read cap cut them short. */
+export const topView = v.object({ rows: v.array(topRow), truncated: v.boolean() });
 
 /** A `(bucket, count)` pair for `timeseries`. */
 export const timeseriesPoint = v.object({ bucket: v.number(), count: v.number() });
@@ -68,11 +74,20 @@ export const funnelStep = v.object({
   rate: v.number(),
 });
 
+/** `funnel` result: one row per step, and whether a read cap cut a step short. */
+export const funnelView = v.object({ steps: v.array(funnelStep), truncated: v.boolean() });
+
 /** A single retention cohort row. */
 export const retentionCohort = v.object({
   cohort: v.number(),
   size: v.number(),
   retained: v.array(v.number()),
+});
+
+/** `retention` result: cohorts, and whether a read cap cut the subjects short. */
+export const retentionView = v.object({
+  cohorts: v.array(retentionCohort),
+  truncated: v.boolean(),
 });
 
 /** Paginated raw-event page (Convex pagination result shape). */
@@ -91,6 +106,7 @@ export const distributionView = v.object({
   overflow: v.number(),
   count: v.number(),
   sum: v.number(),
+  truncated: v.boolean(),
 });
 
 /** Stable machine-readable codes carried in `ConvexError.data.code`. */

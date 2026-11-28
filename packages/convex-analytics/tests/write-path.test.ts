@@ -29,7 +29,7 @@ describe("write path cost", () => {
       scope: "s", name: "e", ts: DAY, dimensions: [], granularities: ["day"],
     });
     expect(insert).not.toHaveBeenCalled();
-    expect(await t.query(api.queries.metric, { scope: "s", name: "e" })).toBe(1);
+    expect((await t.query(api.queries.metric, { scope: "s", name: "e" })).count).toBe(1);
   });
 
   it("keeps only the indexes a query reads", () => {
@@ -51,9 +51,9 @@ describe("write path cost", () => {
     }
     const range = { from: DAY - 86400000, to: DAY + 86400000 };
     expect(
-      await t.query(api.queries.metric, { scope: "s", name: "e", range, where: { dim: "plan", val: "pro" } }),
+      (await t.query(api.queries.metric, { scope: "s", name: "e", range, where: { dim: "plan", val: "pro" } })).count,
     ).toBe(2);
-    expect(await t.query(api.queries.metric, { scope: "s", name: "e", range })).toBe(4);
+    expect((await t.query(api.queries.metric, { scope: "s", name: "e", range })).count).toBe(4);
     expect(
       await t.query(api.queries.timeseries, {
         scope: "s", name: "e", granularity: "day", range, where: { dim: "region", val: "eu" },

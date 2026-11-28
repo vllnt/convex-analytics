@@ -5,48 +5,56 @@ import { initConvexTest, insertEvents } from "./test-helpers.js";
 
 const D = (day: number) => Date.UTC(2026, 0, day, 10, 0, 0);
 
-// The backfill cap lives in caps-backfill.test.ts so the two slowest cases run on
-// separate test workers.
-describe("documented read caps", () => {
-  it("distribution reads at most 50,000 events, oldest first", async () => {
+// The slowest seeds live in their own files (caps-distribution, caps-backfill, caps-rollups,
+// caps-list) so they run on separate test workers.
+describe("documented read caps: funnel and retention", () => {
+  it("funnel reads at most 10,000 events per step, oldest first, and flags only more", async () => {
     const t = initConvexTest();
-    // 50,000 old events with m=1, then one newer event with m=100 that the cap leaves out.
-    await insertEvents(t, "d", 50000, D(1), () => ({ props: { m: 1 } }));
-    await insertEvents(t, "d", 1, D(2), () => ({ props: { m: 100 } }));
-    const view = await t.query(api.queries.distribution, {
-      scope: "s", name: "d", measure: "m", buckets: [10], range: { to: D(3) },
+    await insertEvents(t, "a", 10000, D(1), (i) => ({ subjectRef: `u${i}` }));
+    await insertEvents(t, "b", 2, D(2), (i) => ({ subjectRef: i === 0 ? "u9999" : "u10000" }));
+    const range = { from: D(1), to: D(3) };
+    // Exactly at the cap: everything is read and nothing is flagged.
+    expect(await t.query(api.queries.funnel, { scope: "s", steps: ["a", "b"], range })).toEqual({
+      steps: [
+        { name: "a", count: 10000, rate: 1 },
+        { name: "b", count: 1, rate: 1 / 10000 },
+      ],
+      truncated: false,
     });
-    expect(view).toEqual({ bins: [{ upper: 10, count: 50000 }], overflow: 0, count: 50000, sum: 50000 });
+    // One more (newest) step-a event: it is left out, so u10000 never qualifies.
+    await insertEvents(t, "a", 1, D(1) + 10000, () => ({ subjectRef: "u10000" }));
+    expect(await t.query(api.queries.funnel, { scope: "s", steps: ["a", "b"], range })).toEqual({
+      steps: [
+        { name: "a", count: 10000, rate: 1 },
+        { name: "b", count: 1, rate: 1 / 10000 },
+      ],
+      truncated: true,
+    });
   }, 300000);
 
-  it("funnel reads at most 10,000 events per step, oldest first", async () => {
+  it("retention reads at most 10,000 subjects, flags only more, and caps periods at 30", async () => {
     const t = initConvexTest();
-    await insertEvents(t, "a", 10001, D(1), (i) => ({ subjectRef: `u${i}` }));
-    // The 10,001st subject (newest) is the only one that does step b.
-    await insertEvents(t, "b", 1, D(2), () => ({ subjectRef: "u10000" }));
-    const steps = await t.query(api.queries.funnel, {
-      scope: "s", steps: ["a", "b"], range: { from: D(1), to: D(3) },
-    });
-    expect(steps).toEqual([
-      { name: "a", count: 10000, rate: 1 },
-      { name: "b", count: 0, rate: 0 },
-    ]);
-  }, 300000);
-
-  it("retention reads at most 10,000 subjects and caps periods at 30", async () => {
-    const t = initConvexTest();
-    await t.run(async (ctx) => {
-      for (let i = 0; i < 10001; i++) {
-        await ctx.db.insert("subjects", {
-          scope: "s", subjectRef: `u${i}`, firstSeen: D(1) + i, lastSeen: D(1) + i, eventCount: 1,
-        });
-      }
-    });
-    const cohorts = await t.query(api.queries.retention, {
-      scope: "s", cohortRange: { from: D(1), to: D(2) }, periods: 50,
-    });
-    expect(cohorts).toHaveLength(1);
-    expect(cohorts[0]!.size).toBe(10000);
-    expect(cohorts[0]!.retained).toHaveLength(30);
+    const insertSubjects = (from: number, to: number) =>
+      t.run(async (ctx) => {
+        for (let i = from; i < to; i++) {
+          await ctx.db.insert("subjects", {
+            scope: "s", subjectRef: `u${i}`, firstSeen: D(1) + i, lastSeen: D(1) + i, eventCount: 1,
+          });
+        }
+      });
+    const read = () =>
+      t.query(api.queries.retention, {
+        scope: "s", cohortRange: { from: D(1), to: D(2) }, periods: 50,
+      });
+    await insertSubjects(0, 10000);
+    const atCap = await read();
+    expect(atCap.truncated).toBe(false);
+    expect(atCap.cohorts).toHaveLength(1);
+    expect(atCap.cohorts[0]!.size).toBe(10000);
+    expect(atCap.cohorts[0]!.retained).toHaveLength(30);
+    await insertSubjects(10000, 10001);
+    const over = await read();
+    expect(over.truncated).toBe(true);
+    expect(over.cohorts[0]!.size).toBe(10000);
   }, 300000);
 });

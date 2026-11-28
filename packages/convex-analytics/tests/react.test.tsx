@@ -26,7 +26,8 @@ import {
   type TopArgs,
   type TimeseriesArgs,
   type UniquesArgs,
-  type TopRow,
+  type MetricResult,
+  type TopResult,
   type TimeseriesPoint,
   type UniquesView,
 } from "../src/react/index.js";
@@ -37,8 +38,10 @@ import {
  */
 type HostArgs<T> = { [K in keyof T]: T[K] };
 
-const metricRef = makeFunctionReference<"query", HostArgs<MetricArgs>, number>("analytics:metric");
-const topRef = makeFunctionReference<"query", HostArgs<TopArgs>, TopRow[]>("analytics:top");
+const metricRef = makeFunctionReference<"query", HostArgs<MetricArgs>, MetricResult>(
+  "analytics:metric",
+);
+const topRef = makeFunctionReference<"query", HostArgs<TopArgs>, TopResult>("analytics:top");
 const timeseriesRef = makeFunctionReference<"query", HostArgs<TimeseriesArgs>, TimeseriesPoint[]>(
   "analytics:timeseries",
 );
@@ -53,11 +56,11 @@ beforeEach(() => {
 
 describe("react hooks — arg passing + reactive return", () => {
   it("useMetric forwards ref + args and returns the query value", () => {
-    nextReturn = 42;
+    nextReturn = { count: 42, truncated: false };
     const { result } = renderHook(() =>
       useMetric(metricRef, { name: "signup", range: { from: 1, to: 2 } }),
     );
-    expect(result.current).toBe(42);
+    expect(result.current).toEqual({ count: 42, truncated: false });
     expect(calls).toEqual([
       { ref: metricRef, args: [{ name: "signup", range: { from: 1, to: 2 } }] },
     ]);
@@ -69,11 +72,11 @@ describe("react hooks — arg passing + reactive return", () => {
   });
 
   it("useTop forwards ref + args and returns rows", () => {
-    nextReturn = [{ value: "pro", count: 3 }];
+    nextReturn = { rows: [{ value: "pro", count: 3 }], truncated: true };
     const { result } = renderHook(() =>
       useTop(topRef, { name: "signup", dimension: "plan" }),
     );
-    expect(result.current).toEqual([{ value: "pro", count: 3 }]);
+    expect(result.current).toEqual({ rows: [{ value: "pro", count: 3 }], truncated: true });
     expect(calls[0]).toEqual({
       ref: topRef,
       args: [{ name: "signup", dimension: "plan" }],

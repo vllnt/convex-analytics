@@ -17,7 +17,28 @@ input must handle these errors before upgrading from `^0.1.0`. Node 20 or later 
 The next `convex deploy` also builds the new indexes (see **Changed**) over existing rows, which
 takes longer on large `rollups` and `subjects` tables.
 
+**Breaking:** four reads now return an object that carries `truncated: boolean`:
+`metric` → `{ count, truncated }`, `top` → `{ rows, truncated }`, `funnel` →
+`{ steps, truncated }` and `retention` → `{ cohorts, truncated }` (component queries and
+`AnalyticsClient` methods alike). Read `(await analytics.metric(ctx, name)).count`,
+`(await analytics.top(ctx, name, dim)).rows`, `(await analytics.funnel(ctx, steps, opts)).steps`
+and `(await analytics.retention(ctx, opts)).cohorts`, and update host query `returns`
+validators to match. The React hooks follow: `useMetric` returns `MetricResult`
+(`{ count, truncated }`) and `useTop` returns `TopResult` (`{ rows, truncated }`), so the host
+query you pass must return that shape. REST `GET /top` now answers `{ rows, truncated }`
+instead of a bare array: read `body.rows`. `GET /metric` keeps `name` and `count` and adds
+`truncated`; `distribution` adds `truncated` to its existing object.
+
 ### Added
+
+- Bounded reads with a `truncated` flag: `metric` (every rollup path; the unfiltered lifetime
+  counter is unchanged and always `truncated: false`) and `top` read at most 10,000 rollup
+  rows (`top` without range bounds reads only the requested dimension's rows), and `funnel`
+  (10,000 events per step), `retention` (10,000 subjects) and `distribution` (50,000 events)
+  keep their caps. Each read takes one row past its cap, so `truncated` is `true` only when more
+  rows exist, never when exactly the cap matched. `list` clamps `numItems` to 1,000 (no error;
+  the cursor keeps paging). New types `MetricResult`, `TopResult`, `FunnelResult` and
+  `RetentionResult`.
 
 - The npm package now ships the user docs (`docs/*.md`), `llms.txt` and `CHANGELOG.md`, so
   `node_modules/@vllnt/convex-analytics/` holds docs that match the installed version.
@@ -122,7 +143,7 @@ takes longer on large `rollups` and `subjects` tables.
   shared rollup, counter and rate-limit rows (parallel bursts can fail with an optimistic
   concurrency error, `500` on `POST /track`, and the event is not stored; retry), that Convex's
   per-function read and time limits can end `funnel`, `retention`, `distribution` and
-  `backfill` before their caps, and that a very large `list` `numItems` can hit them too. The
+  `backfill` before their caps. The
   docs name the crons (`analytics:prune-events`, `analytics:close-sessions`), say the rate limit
   is per `(scope, sessionRef)`, list each method's errors, document the `scopes` table (six tables,
   not five) and the `(scope, name)` key of the sharded counter, and add an input-error table,

@@ -33,17 +33,17 @@ describe("metric", () => {
   it("uses the sharded counter for an unfiltered, unranged total", async () => {
     const t = initConvexTest();
     await seed(t, [{ ts: D(1) }, { ts: D(2) }, { ts: D(3) }]);
-    expect(await t.query(api.queries.metric, { scope: "default", name: "view" })).toBe(3);
+    expect((await t.query(api.queries.metric, { scope: "default", name: "view" })).count).toBe(3);
   });
 
   it("sums day rollups within an inclusive range", async () => {
     const t = initConvexTest();
     await seed(t, [{ ts: D(1) }, { ts: D(2) }, { ts: D(5) }]);
-    const r = await t.query(api.queries.metric, {
+    const r = (await t.query(api.queries.metric, {
       scope: "default",
       name: "view",
       range: { from: D(2), to: D(2, 23) },
-    });
+    })).count;
     expect(r).toBe(1);
   });
 
@@ -55,9 +55,9 @@ describe("metric", () => {
       { ts: D(1), props: { plan: "pro" }, dimensions: ["plan"] },
     ]);
     expect(
-      await t.query(api.queries.metric, {
+      (await t.query(api.queries.metric, {
         scope: "default", name: "view", where: { dim: "plan", val: "pro" },
-      }),
+      })).count,
     ).toBe(2);
   });
 
@@ -65,10 +65,10 @@ describe("metric", () => {
     const t = initConvexTest();
     await seed(t, [{ ts: D(1) }, { ts: D(5) }, { ts: D(9) }]);
     expect(
-      await t.query(api.queries.metric, { scope: "default", name: "view", range: { from: D(5) } }),
+      (await t.query(api.queries.metric, { scope: "default", name: "view", range: { from: D(5) } })).count,
     ).toBe(2);
     expect(
-      await t.query(api.queries.metric, { scope: "default", name: "view", range: { to: D(5, 23) } }),
+      (await t.query(api.queries.metric, { scope: "default", name: "view", range: { to: D(5, 23) } })).count,
     ).toBe(2);
   });
 });
@@ -82,11 +82,11 @@ describe("top", () => {
       { ts: D(1), props: { c: "b" }, dimensions: ["c"] },
       { ts: D(1), props: { c: "x" }, dimensions: ["c"] },
     ]);
-    const all = await t.query(api.queries.top, { scope: "default", name: "view", dimension: "c" });
+    const all = (await t.query(api.queries.top, { scope: "default", name: "view", dimension: "c" })).rows;
     expect(all[0]).toEqual({ value: "a", count: 2 });
-    const limited = await t.query(api.queries.top, {
+    const limited = (await t.query(api.queries.top, {
       scope: "default", name: "view", dimension: "c", limit: 1,
-    });
+    })).rows;
     expect(limited).toHaveLength(1);
   });
 
@@ -97,9 +97,9 @@ describe("top", () => {
       { ts: D(9), props: { c: "a" }, dimensions: ["c"] },
       { ts: D(20), props: { c: "a" }, dimensions: ["c"] },
     ]);
-    const r = await t.query(api.queries.top, {
+    const r = (await t.query(api.queries.top, {
       scope: "default", name: "view", dimension: "c", range: { from: D(8), to: D(10) },
-    });
+    })).rows;
     expect(r).toEqual([{ value: "a", count: 1 }]);
   });
 });
@@ -150,14 +150,14 @@ describe("top limits", () => {
         });
       }
     });
-    const byDefault = await t.query(api.queries.top, {
+    const byDefault = (await t.query(api.queries.top, {
       scope: "default", name: "view", dimension: "plan",
-    });
+    })).rows;
     expect(byDefault).toHaveLength(20);
     expect(byDefault[0]).toEqual({ value: "p149", count: 150 });
-    const capped = await t.query(api.queries.top, {
+    const capped = (await t.query(api.queries.top, {
       scope: "default", name: "view", dimension: "plan", limit: 500,
-    });
+    })).rows;
     expect(capped).toHaveLength(100);
     expect(capped.every((row, i) => i === 0 || capped[i - 1]!.count >= row.count)).toBe(true);
   });
@@ -170,9 +170,9 @@ describe("without the day granularity", () => {
       { ts: D(1), props: { plan: "pro" }, dimensions: ["plan"], granularities: ["hour"] },
     ]);
     const q = { scope: "default", name: "view" };
-    expect(await t.query(api.queries.top, { ...q, dimension: "plan" })).toEqual([]);
-    expect(await t.query(api.queries.metric, { ...q, range: {} })).toBe(0);
-    expect(await t.query(api.queries.metric, q)).toBe(1);
+    expect((await t.query(api.queries.top, { ...q, dimension: "plan" })).rows).toEqual([]);
+    expect((await t.query(api.queries.metric, { ...q, range: {} })).count).toBe(0);
+    expect((await t.query(api.queries.metric, q)).count).toBe(1);
     expect(
       await t.query(api.queries.timeseries, { ...q, granularity: "day", range: {} }),
     ).toEqual([]);
@@ -190,9 +190,9 @@ describe("where values", () => {
       { ts: D(1), props: { n: "1" }, dimensions: ["n"] },
     ]);
     expect(
-      await t.query(api.queries.metric, {
+      (await t.query(api.queries.metric, {
         scope: "default", name: "view", where: { dim: "n", val: 1 },
-      }),
+      })).count,
     ).toBe(2);
   });
 });
@@ -269,9 +269,9 @@ describe("funnel", () => {
       { name: "visit", subjectRef: "u2", ts: D(1, 1) },
       { name: "signup", subjectRef: "u1", ts: D(1, 2) },
     ]);
-    const r = await t.query(api.queries.funnel, {
+    const r = (await t.query(api.queries.funnel, {
       scope: "default", steps: ["visit", "signup"], range: { from: D(1, 0), to: D(2) },
-    });
+    })).steps;
     expect(r[0]).toEqual({ name: "visit", count: 2, rate: 1 });
     expect(r[1]).toEqual({ name: "signup", count: 1, rate: 0.5 });
   });
@@ -282,9 +282,9 @@ describe("funnel", () => {
       { name: "a", subjectRef: "u1", ts: D(2) },
       { name: "b", subjectRef: "u1", ts: D(1) },
     ]);
-    const r = await t.query(api.queries.funnel, {
+    const r = (await t.query(api.queries.funnel, {
       scope: "default", steps: ["a", "b"], range: { from: D(1), to: D(3) },
-    });
+    })).steps;
     expect(r[1]!.count).toBe(0);
   });
 
@@ -295,9 +295,9 @@ describe("funnel", () => {
       { name: "a", subjectRef: "u1", ts: D(1, 1) },
       { name: "b", subjectRef: "u1", ts: D(1, 2) },
     ]);
-    const result = await t.query(api.queries.funnel, {
+    const result = (await t.query(api.queries.funnel, {
       scope: "default", steps: ["a", "b"], range: { from: D(1, 0), to: D(2) },
-    });
+    })).steps;
     expect(result[1]?.count).toBe(1);
   });
 
@@ -316,9 +316,9 @@ describe("funnel", () => {
       { name: "a", ts: now - 1000 },
       { name: "b", subjectRef: "u1", ts: now },
     ]);
-    const r = await t.query(api.queries.funnel, {
+    const r = (await t.query(api.queries.funnel, {
       scope: "default", steps: ["a", "b"], range: {},
-    });
+    })).steps;
     expect(r[0]!.count).toBe(1);
     expect(r[1]!.count).toBe(1);
   });
@@ -330,18 +330,18 @@ describe("funnel", () => {
       { name: "a", subjectRef: "u1", ts: D(1) },
       { name: "b", subjectRef: "u1", ts: D(1, 12) },
     ]);
-    const r = await t.query(api.queries.funnel, {
+    const r = (await t.query(api.queries.funnel, {
       scope: "default", steps: ["a", "b"], range: { from: D(1, 0), to: D(3) },
-    });
+    })).steps;
     expect(r[1]!.count).toBe(1);
   });
 
   it("reports rate 0 for all steps when the first step has no subjects", async () => {
     const t = initConvexTest();
     await seed(t, [{ name: "b", subjectRef: "u1", ts: D(1) }]);
-    const r = await t.query(api.queries.funnel, {
+    const r = (await t.query(api.queries.funnel, {
       scope: "default", steps: ["a", "b"], range: { from: D(1, 0), to: D(3) },
-    });
+    })).steps;
     expect(r[0]).toEqual({ name: "a", count: 0, rate: 1 });
     expect(r[1]).toEqual({ name: "b", count: 0, rate: 0 });
   });
@@ -353,9 +353,9 @@ describe("retention", () => {
     await seed(t, [{ ts: D(1), subjectRef: "u1" }]);
     await seed(t, [{ ts: D(2), subjectRef: "u1" }]);
     await seed(t, [{ ts: D(2), subjectRef: "u2" }]);
-    const r = await t.query(api.queries.retention, {
+    const r = (await t.query(api.queries.retention, {
       scope: "default", cohortRange: { from: D(1), to: D(3) }, periods: 2, granularity: "day",
-    });
+    })).cohorts;
     expect(r).toHaveLength(2);
     expect(r[0]!.size).toBe(1);
     expect(r[0]!.retained[0]).toBe(1);
@@ -364,9 +364,9 @@ describe("retention", () => {
   it("defaults granularity to day and clamps the from bound", async () => {
     const t = initConvexTest();
     await seed(t, [{ ts: D(1), subjectRef: "u1" }]);
-    const r = await t.query(api.queries.retention, {
+    const r = (await t.query(api.queries.retention, {
       scope: "default", cohortRange: { to: D(2) }, periods: 1,
-    });
+    })).cohorts;
     expect(r.length).toBeGreaterThanOrEqual(1);
   });
 
@@ -374,9 +374,9 @@ describe("retention", () => {
     const t = initConvexTest();
     const now = Date.now();
     await seed(t, [{ ts: now - 2 * 86400000, subjectRef: "u1" }]);
-    const r = await t.query(api.queries.retention, {
+    const r = (await t.query(api.queries.retention, {
       scope: "default", cohortRange: { from: now - 5 * 86400000 }, periods: 2,
-    });
+    })).cohorts;
     expect(r.length).toBeGreaterThanOrEqual(1);
   });
 });
@@ -533,6 +533,7 @@ describe("distribution", () => {
       overflow: 0,
       count: 0,
       sum: 0,
+      truncated: false,
     });
   });
 });

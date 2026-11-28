@@ -100,27 +100,36 @@ Unicode code points), `INVALID_CONFIG`, `INVALID_SAMPLE_RATE`.
 
 ## Queries
 
+Reads that a cap can cut short return `truncated: boolean`: `true` means more rows or events
+matched than the cap allows, so the result covers only the oldest ones read; narrow the `range`
+when you see it. Exactly reaching a cap is not flagged. `metric`, `top`, `funnel` and
+`retention` wrap their result in an object for this; `distribution` adds the field.
+
 ### metric
 
 ```ts
 // signature
-metric(ctx, name: string, opts?: { range?: Range; where?: Where; scope?: string }): Promise<number>
+metric(ctx, name: string, opts?: { range?: Range; where?: Where; scope?: string }): Promise<MetricResult>
 ```
 
-Without `range` and `where`: the lifetime counter for `(scope, name)`, which `prune` and
-`backfill` never change. With either: the sum of the matching `day` rollup rows. Range bounds
-are rounded down to the start of their day and are inclusive. Errors: `EMPTY_STRING` (`scope`,
+Returns `{ count, truncated }`. Without `range` and `where`: the lifetime counter for
+`(scope, name)`, which `prune` and `backfill` never change; it costs the same at any size and
+`truncated` is always `false`. With either: the sum of the matching `day` rollup rows, at most
+10,000 of them, oldest bucket first (`truncated` is `true` when more match). Range bounds are
+rounded down to the start of their day and are inclusive. Errors: `EMPTY_STRING` (`scope`,
 `name` or `where.dim`), `INVALID_TIMESTAMP`.
 
 ### top
 
 ```ts
 // signature
-top(ctx, name: string, dimension: string, opts?: { range?: Range; limit?: number; scope?: string }): Promise<TopRow[]>
+top(ctx, name: string, dimension: string, opts?: { range?: Range; limit?: number; scope?: string }): Promise<TopResult>
 ```
 
-Values of `dimension` from `day` rollups, ranked by count. `limit` defaults to 20 and is capped
-at 100. `value` is always a string. Errors: `EMPTY_STRING` (`scope`, `name` or `dimension`),
+Returns `{ rows, truncated }`: values of `dimension` from `day` rollups, ranked by count.
+`limit` defaults to 20 and is capped at 100. `value` is always a string. It reads at most 10,000
+rollup rows: without range bounds only that dimension's rows; with a `from` or `to`, every
+dimension's rows of the buckets in range, oldest first. `truncated` is `true` when more match. Errors: `EMPTY_STRING` (`scope`, `name` or `dimension`),
 `INVALID_TIMESTAMP`, `INVALID_COUNT`.
 
 ### timeseries
@@ -152,26 +161,27 @@ Errors: `EMPTY_STRING` (`scope`), `INVALID_TIMESTAMP`.
 
 ```ts
 // signature
-funnel(ctx, steps: string[], opts: { range: Range; scope?: string }): Promise<FunnelStep[]>
+funnel(ctx, steps: string[], opts: { range: Range; scope?: string }): Promise<FunnelResult>
 ```
 
-Ordered conversion per `subjectRef`: a subject reaches step `n` when it has a step-`n` event at
+Returns `{ steps, truncated }`, one `FunnelStep` per step. Ordered conversion per `subjectRef`: a subject reaches step `n` when it has a step-`n` event at
 or after the time it reached step `n - 1`. `rate` is relative to the first step. Needs at least
 2 steps (else the plain `Error` `Funnel requires at least 2 steps`). Reads at most 10,000 events
-per step, oldest first; events without `subjectRef` are ignored. Default range: the 30 days
+per step, oldest first (`truncated` is `true` when a step has more); events without
+`subjectRef` are ignored. Default range: the 30 days
 before `range.to`. Errors: `EMPTY_STRING` (`scope` or a step), `INVALID_TIMESTAMP`.
 
 ### retention
 
 ```ts
 // signature
-retention(ctx, opts: { cohortRange: Range; periods: number; granularity?: Granularity; scope?: string }): Promise<RetentionCohort[]>
+retention(ctx, opts: { cohortRange: Range; periods: number; granularity?: Granularity; scope?: string }): Promise<RetentionResult>
 ```
 
-Groups subjects by the bucket of their first event (`granularity` default `"day"`).
+Returns `{ cohorts, truncated }`. Groups subjects by the bucket of their first event (`granularity` default `"day"`).
 `retained[p]` is the share of the cohort whose last event falls in bucket `p + 1` after the
 cohort bucket, so a subject counts in one period only. `periods` is capped at 30; at most
-10,000 subjects are read. Default `cohortRange.from`: `periods` buckets before
+10,000 subjects are read, earliest first-seen first (`truncated` is `true` when more match). Default `cohortRange.from`: `periods` buckets before
 `cohortRange.to`. Errors: `EMPTY_STRING` (`scope`), `INVALID_TIMESTAMP`, `INVALID_COUNT`.
 
 ### distribution
@@ -184,7 +194,7 @@ distribution(ctx, name: string, measure: string, opts: { buckets: number[]; rang
 Histogram of the numeric prop `measure`. `buckets` are upper bounds (sorted for you); a value
 falls in the first bin whose `upper >= value`, larger values in `overflow`. Non-numeric values
 are ignored. `sum / count` is the mean. Reads at most 50,000 raw events in the range, oldest
-first, then applies `where`. Default `range.from` is 0. Errors: `EMPTY_STRING` (`scope`, `name`,
+first, then applies `where`; `truncated` is `true` when more events are in the range. Default `range.from` is 0. Errors: `EMPTY_STRING` (`scope`, `name`,
 `measure` or `where.dim`), `INVALID_TIMESTAMP`, `INVALID_BUCKETS`.
 
 ### list
@@ -194,8 +204,9 @@ first, then applies `where`. Default `range.from` is 0. Errors: `EMPTY_STRING` (
 list(ctx, name: string, paginationOpts: PaginationOpts, opts?: { scope?: string }): Promise<EventPage>
 ```
 
-One page of raw events for an event name, newest first. Pass `cursor: null` first, then the
-previous `continueCursor`; walking the pages returns every event once, including events that
+One page of raw events for an event name, newest first. `numItems` is clamped to 1,000: a
+larger value returns a 1,000-event page (no error), and `continueCursor` continues from there.
+Pass `cursor: null` first, then the previous `continueCursor`; walking the pages returns every event once, including events that
 share a `ts` across a page edge. A cursor from an earlier version (a bare timestamp) still
 works. Errors: `EMPTY_STRING` (`scope` or `name`), `INVALID_COUNT`, `INVALID_CURSOR` (a cursor
 that is `""`, blank or not in the form `list` returns).
@@ -237,8 +248,8 @@ export const plays = query({
     lastThirty: v.array(v.object({ value: v.string(), count: v.number() })),
   }),
   handler: async (ctx, { puzzleId }) => ({
-    one: await analytics.metric(ctx, "play", { where: { dim: "puzzleId", val: puzzleId } }),
-    lastThirty: await analytics.top(ctx, "play", "puzzleId", { limit: 30 }),
+    one: (await analytics.metric(ctx, "play", { where: { dim: "puzzleId", val: puzzleId } })).count,
+    lastThirty: (await analytics.top(ctx, "play", "puzzleId", { limit: 30 })).rows,
   }),
 });
 ```
@@ -301,11 +312,25 @@ interface TrackOpts<TProps extends Props = Props> {
 type TrackResult = "tracked" | "dropped" | "duplicate";
 ```
 
+### MetricResult
+
+```ts
+// signature
+interface MetricResult { count: number; truncated: boolean }
+```
+
 ### TopRow
 
 ```ts
 // signature
 interface TopRow { value: string; count: number }
+```
+
+### TopResult
+
+```ts
+// signature
+interface TopResult { rows: TopRow[]; truncated: boolean }
 ```
 
 ### TimeseriesPoint
@@ -329,11 +354,25 @@ interface UniquesView { dau: number; wau: number; mau: number; trend: Array<{ bu
 interface FunnelStep { name: string; count: number; rate: number }
 ```
 
+### FunnelResult
+
+```ts
+// signature
+interface FunnelResult { steps: FunnelStep[]; truncated: boolean }
+```
+
 ### RetentionCohort
 
 ```ts
 // signature
 interface RetentionCohort { cohort: number; size: number; retained: number[] }
+```
+
+### RetentionResult
+
+```ts
+// signature
+interface RetentionResult { cohorts: RetentionCohort[]; truncated: boolean }
 ```
 
 ### DistributionBin
@@ -347,7 +386,7 @@ interface DistributionBin { upper: number; count: number }
 
 ```ts
 // signature
-interface DistributionView { bins: DistributionBin[]; overflow: number; count: number; sum: number }
+interface DistributionView { bins: DistributionBin[]; overflow: number; count: number; sum: number; truncated: boolean }
 ```
 
 ### PaginationOpts

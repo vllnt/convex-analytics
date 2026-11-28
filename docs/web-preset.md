@@ -33,7 +33,7 @@ export const pageview = mutation({
 export const byDevice = query({
   args: {},
   returns: v.array(v.object({ value: v.string(), count: v.number() })),
-  handler: async (ctx) => await analytics.top(ctx, "page_view", "device"),
+  handler: async (ctx) => (await analytics.top(ctx, "page_view", "device")).rows,
 });
 ```
 
