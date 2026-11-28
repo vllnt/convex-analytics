@@ -7,10 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [0.2.0] - 2026-11-28
 
-This release changes behaviour for invalid input: calls that `0.1.0` accepted with `NaN` or
-infinite numbers, empty strings (on writes, reads and `backfill`), non-positive or non-integer
-limits, blank or malformed `list` cursors, or `configSet` values that `configure` would refuse
-now throw typed `ConvexError` codes (see **Changed**), and the REST routes answer them with
+**Breaking:** this release changes behaviour for invalid input: calls that `0.1.0` accepted with
+`NaN` or infinite numbers, empty strings (on writes, reads and `backfill`), strings over 512
+characters in the fields a write stores in index keys, non-positive or non-integer limits, blank
+or malformed `list` cursors, or `configSet` values that `configure` would refuse now throw typed
+`ConvexError` codes (see **Changed**), and the REST routes answer them with
 `400`; non-scalar REST `props` return `400` instead of failing unhandled. Hosts that passed such
 input must handle these errors before upgrading from `^0.1.0`. Node 20 or later is required.
 The next `convex deploy` also builds the new indexes (see **Changed**) over existing rows, which
@@ -79,6 +80,11 @@ takes longer on large `rollups` and `subjects` tables.
   - `configSet` with an empty `scope` or `key` (`EMPTY_STRING`), or an invalid `retentionDays`,
     `sessionIdleMs` or `sampleRate` value (`INVALID_CONFIG`): store what `configure` accepts,
     or call `configure`;
+  - `track`, `configSet` and `configure` with a capped field over 512 characters
+    (`STRING_TOO_LONG`): shorten or hash the value; rows stored earlier with longer values stay
+    readable, but `track` and `configSet` for them now throw. The capped fields are `scope`,
+    `name`, `subjectRef`, `sessionRef`, `dedupeKey`, `dimensions` entries and config keys,
+    counted in Unicode code points;
   - reads with an empty `scope`, `name`, `dimension`, `where.dim`, `funnel` step or
     `distribution` `measure`, and `backfill` with an empty `scope`, `name` or `dimensions` entry
     (`EMPTY_STRING`): pass a non-empty value;
@@ -112,10 +118,12 @@ takes longer on large `rollups` and `subjects` tables.
 - Drop the unused `events.by_scope_subject_ts`, `events.by_scope_session_ts` and
   `sessions.by_scope_lastTs` indexes (2 fewer index writes per event, 1 fewer per session write).
 - Docs: Limits and gotchas now state that write throughput per `(scope, name)` is limited by
-  shared rollup rows (parallel bursts can fail with an optimistic concurrency error, and the
-  event is not stored), and that Convex's per-function read and time limits can end `funnel`,
-  `retention`, `distribution` and `backfill` before their caps. The docs name the crons
-  (`analytics:prune-events`, `analytics:close-sessions`), say the rate limit is per
+  shared rollup, counter and rate-limit rows (parallel bursts can fail with an optimistic
+  concurrency error, `500` on `POST /track`, and the event is not stored; retry), that Convex's
+  per-function read and time limits can end `funnel`, `retention`, `distribution` and
+  `backfill` before their caps, and that a very large `list` `numItems` can hit them too. The
+  docs name the crons (`analytics:prune-events`, `analytics:close-sessions`), say the rate
+  limit is per
   `(scope, sessionRef)`, list each method's errors, document the `scopes` table (six tables,
   not five) and the `(scope, name)` key of the sharded counter, and add an input-error table,
   PII guidance and a statement that the component never logs event data. Web-preset examples
@@ -124,8 +132,9 @@ takes longer on large `rollups` and `subjects` tables.
 - Package metadata: `homepage` is https://oss.vllnt.com/packages/convex-analytics.
 - Stable versions are published only from a `vX.Y.Z` tag on `main` with npm provenance; every
   push to `main` publishes a canary build under the `canary` dist-tag.
-- Internal: CI, tests, release workflow (SHA-pinned actions) and tooling (pnpm 10, 7-day
-  release-age gate, dependency overrides); the changelog now lives in `packages/convex-analytics/`.
+- Internal: CI, tests, release workflow (SHA-pinned actions; privacy-guard actions pinned to
+  commit SHAs) and tooling (pnpm 10, 7-day release-age gate, dependency overrides); the
+  changelog now lives in `packages/convex-analytics/`.
 
 ### Removed
 

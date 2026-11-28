@@ -80,8 +80,9 @@ dimension present in `props` for each granularity, and increments the lifetime c
    `"duplicate"`. Pruned events no longer count.
 4. Otherwise returns `"tracked"`.
 
-`ts` defaults to the server time. Errors: `EMPTY_STRING`, `INVALID_TIMESTAMP`,
-`INVALID_SAMPLE_RATE`, `INVALID_PROP_KEY`, `INVALID_PROP_VALUE` (see
+`ts` defaults to the server time. Errors: `EMPTY_STRING`, `STRING_TOO_LONG` (a `scope`, `name`,
+ref, `dedupeKey` or `dimensions` entry over 512 characters, counted in Unicode code points),
+`INVALID_TIMESTAMP`, `INVALID_SAMPLE_RATE`, `INVALID_PROP_KEY`, `INVALID_PROP_VALUE` (see
 [Errors and fixes](../README.md#errors-and-fixes)).
 
 ### configure
@@ -94,7 +95,8 @@ configure(ctx, opts?: { retentionDays?: number; sampleRate?: number; sessionIdle
 Stores `retentionDays` and `sessionIdleMs` in the `config` table for the scope, where the
 `prune` and `closeSessions` crons read them. An omitted option falls back to the constructor
 config; an option missing from both is not written. `sampleRate` is stored too, but nothing
-reads it. Errors: `EMPTY_STRING`, `INVALID_CONFIG`, `INVALID_SAMPLE_RATE`.
+reads it. Errors: `EMPTY_STRING`, `STRING_TOO_LONG` (a `scope` over 512 characters, counted in
+Unicode code points), `INVALID_CONFIG`, `INVALID_SAMPLE_RATE`.
 
 ## Queries
 
@@ -449,7 +451,8 @@ ctx.runMutation(components.analytics.mutations.configSet, { scope: string, key: 
 Creates or replaces the config value at `(scope, key)` and registers the scope. Store REST keys
 as `key: "apiKeys"` with `value: JSON.stringify(["key"])`. For the keys `configure` owns
 (`retentionDays`, `sessionIdleMs`, `sampleRate`) it accepts only values `configure` accepts.
-Errors: `EMPTY_STRING` for an empty `scope` or `key`; `INVALID_CONFIG` when `retentionDays` or
+Errors: `EMPTY_STRING` for an empty `scope` or `key`; `STRING_TOO_LONG` for a `scope` or `key`
+over 512 characters (Unicode code points); `INVALID_CONFIG` when `retentionDays` or
 `sessionIdleMs` is not a positive finite number, or `sampleRate` is not a number from 0 to 1.
 
 ### configGet

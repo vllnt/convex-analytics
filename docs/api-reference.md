@@ -54,7 +54,8 @@ not rejected, when they have another type.
 A 201 does not imply storage: inspect `result`. With `sessionRef`, a fixed token bucket per
 `(scope, sessionRef)` refills at 100/minute with capacity 10; exhausted requests return
 `"dropped"` (not HTTP 429). Sampling also returns `"dropped"`. No `sessionRef` means no
-session rate-limit check.
+session rate-limit check. A `scope`, `name`, ref, `dedupeKey` or `dimensions` entry over 512
+characters (Unicode code points) returns `400` with code `STRING_TOO_LONG`.
 
 ## GET /metric
 
@@ -115,6 +116,9 @@ See [`uniques`](client-sdk.md#uniques) for how each number is computed.
   Any other failure (for example a Convex argument-validator error) still fails the action.
 - A stored `apiKeys` value that is not a JSON array of strings returns `500 { "error": "API keys
 misconfigured" }`.
+- `POST /track` returns `500` when a burst of parallel calls runs out of Convex's optimistic
+  concurrency retries. That body carries no `error` or `code` from this package, the event is not
+  stored, and the call is safe to retry.
 
 ## Input errors
 
@@ -125,6 +129,7 @@ Mutations and queries reject clearly invalid input with a `ConvexError` whose da
 | Code                  | Raised when                                                                                       |
 | --------------------- | ------------------------------------------------------------------------------------------------- |
 | `EMPTY_STRING`        | A `scope`, `name`, ref, `dedupeKey`, dimension, funnel step, measure, or config `key` is `""`.    |
+| `STRING_TOO_LONG`     | A write gets a `scope`, `name`, ref, `dedupeKey`, dimension, or config `key` over 512 characters (Unicode code points). |
 | `INVALID_TIMESTAMP`   | `ts`, or a range `from` / `to`, is `NaN` or infinite.                                             |
 | `INVALID_SAMPLE_RATE` | `sampleRate` is not a number from 0 to 1.                                                         |
 | `INVALID_PROP_VALUE`  | A prop is `NaN`, infinite, an object, or an array.                                                |

@@ -10,6 +10,7 @@ import {
   assertProps,
   assertFiniteTs,
   assertNonEmpty,
+  assertRefLength,
   assertSampleRate,
   assertPositiveConfig,
   assertConfigValue,
@@ -78,6 +79,12 @@ async function bumpRollup(
   }
 }
 
+/** A string a write stores in an index key: not empty, at most 512 characters. */
+function assertWriteRef(field: string, value: string | undefined): void {
+  assertNonEmpty(field, value);
+  assertRefLength(field, value);
+}
+
 export const track = mutation({
   args: {
     scope: v.string(),
@@ -93,12 +100,12 @@ export const track = mutation({
   },
   returns: v.union(v.literal("tracked"), v.literal("dropped"), v.literal("duplicate")),
   handler: async (ctx, args) => {
-    assertNonEmpty("scope", args.scope);
-    assertNonEmpty("name", args.name);
-    assertNonEmpty("subjectRef", args.subjectRef);
-    assertNonEmpty("sessionRef", args.sessionRef);
-    assertNonEmpty("dedupeKey", args.dedupeKey);
-    for (const dim of args.dimensions) assertNonEmpty("dimensions[]", dim);
+    assertWriteRef("scope", args.scope);
+    assertWriteRef("name", args.name);
+    assertWriteRef("subjectRef", args.subjectRef);
+    assertWriteRef("sessionRef", args.sessionRef);
+    assertWriteRef("dedupeKey", args.dedupeKey);
+    for (const dim of args.dimensions) assertWriteRef("dimensions[]", dim);
     assertFiniteTs("ts", args.ts);
     assertSampleRate(args.sampleRate);
     const props: Record<string, Scalar> = args.props ?? {};
@@ -252,8 +259,8 @@ export const configSet = mutation({
   args: { scope: v.string(), key: v.string(), value: v.string() },
   returns: v.null(),
   handler: async (ctx, args) => {
-    assertNonEmpty("scope", args.scope);
-    assertNonEmpty("key", args.key);
+    assertWriteRef("scope", args.scope);
+    assertWriteRef("key", args.key);
     assertConfigValue(args.key, args.value);
     await ensureScope(ctx, args.scope);
     await upsertConfig(ctx, args.scope, args.key, args.value);
@@ -270,7 +277,7 @@ export const configure = mutation({
   },
   returns: v.null(),
   handler: async (ctx, args) => {
-    assertNonEmpty("scope", args.scope);
+    assertWriteRef("scope", args.scope);
     assertSampleRate(args.sampleRate);
     assertPositiveConfig("retentionDays", args.retentionDays);
     assertPositiveConfig("sessionIdleMs", args.sessionIdleMs);

@@ -49,6 +49,7 @@ export const CAP_PHRASES = {
   "backfill:50001": "`backfill` reads at most 50001 events",
   "MAINTENANCE_CAP:500": "at most 500 rows per run",
   "SCOPE_BATCH:100": "page through scopes 100 at a time",
+  "REF_LENGTH_CAP:512": "Writes accept at most 512 characters (Unicode code points)",
 };
 /** The retired vllnt domain, built from parts so this file does not contain it. */
 const RETIRED_DOMAIN = new RegExp(["vllnt", "ai"].join(String.raw`\.`), "iu");
