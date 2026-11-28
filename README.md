@@ -2,6 +2,8 @@
 
 TypeScript Convex component for event analytics: track events, roll up counts on write, and query metrics, breakdowns, time series, funnels and retention.
 
+![Analytics — @vllnt/convex-analytics](https://raw.githubusercontent.com/vllnt/convex-analytics/main/.github/assets/thumbnail.png)
+
 ## For coding agents
 
 Docs for the installed version are in `node_modules/@vllnt/convex-analytics/`: `docs/`, `llms.txt`, `CHANGELOG.md` and the TypeScript `src/`.
