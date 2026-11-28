@@ -73,12 +73,25 @@ export interface TimeseriesPoint {
   count: number;
 }
 
-/** Distinct-subject counts returned by `uniques`. */
+/**
+ * Result of `timeseries`: points oldest bucket first. `truncated` is `true` when a read cap left
+ * out newer buckets; the points returned are still complete.
+ */
+export interface TimeseriesResult {
+  points: TimeseriesPoint[];
+  truncated: boolean;
+}
+
+/**
+ * Distinct-subject counts returned by `uniques`. `truncated` is `true` when a read cap left out
+ * the subjects last seen longest ago: `wau`, `mau` and `trend` are then lower bounds.
+ */
 export interface UniquesView {
   dau: number;
   wau: number;
   mau: number;
   trend: Array<{ bucket: number; uniques: number }>;
+  truncated: boolean;
 }
 
 /** A funnel step result. */

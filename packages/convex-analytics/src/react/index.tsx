@@ -28,6 +28,7 @@ import type {
   TopRow,
   TopResult,
   TimeseriesPoint,
+  TimeseriesResult,
   UniquesView,
 } from "../client/types.js";
 
@@ -39,6 +40,7 @@ export type {
   TopRow,
   TopResult,
   TimeseriesPoint,
+  TimeseriesResult,
   UniquesView,
 };
 
@@ -113,12 +115,12 @@ export function useTop<Ref extends QueryRef<TopResult>>(
  *
  * @param ref - The host's re-exported `timeseries` query reference.
  * @param args - `{ name, granularity, range, scope?, where? }`, or `"skip"`.
- * @returns The points, or `undefined` while loading.
+ * @returns `{ points, truncated }`, or `undefined` while loading.
  */
-export function useTimeseries<Ref extends QueryRef<TimeseriesPoint[]>>(
+export function useTimeseries<Ref extends QueryRef<TimeseriesResult>>(
   ref: Ref,
   ...args: OptionalRestArgsOrSkip<Ref>
-): TimeseriesPoint[] | undefined {
+): TimeseriesResult | undefined {
   return useQuery(ref, ...args);
 }
 
@@ -127,7 +129,7 @@ export function useTimeseries<Ref extends QueryRef<TimeseriesPoint[]>>(
  *
  * @param ref - The host's re-exported `uniques` query reference.
  * @param args - `{ range, granularity, scope? }`, or `"skip"`.
- * @returns The uniques view, or `undefined` while loading.
+ * @returns `{ dau, wau, mau, trend, truncated }`, or `undefined` while loading.
  */
 export function useUniques<Ref extends QueryRef<UniquesView>>(
   ref: Ref,

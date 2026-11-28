@@ -42,7 +42,8 @@ const COMPILED = new Set(["ts", "tsx"]);
  */
 export const CAP_PHRASES = {
   "top:100": "`top`: `limit` defaults to 20 and is capped at 100",
-  "ROLLUP_READ_CAP:10000": "`metric` (except the lifetime counter) and `top` read at most 10000 rollup rows",
+  "ROLLUP_READ_CAP:10000": "`metric` (except the lifetime counter), `top` and `timeseries` read at most 10000 rollup rows",
+  "UNIQUES_SUBJECT_CAP:10000": "`uniques` reads at most 10000 subjects",
   "FUNNEL_STEP_CAP:10000": "`funnel` reads at most 10000 events per step",
   "RETENTION_SUBJECT_CAP:10000": "`retention` reads at most 10000 subjects",
   "retention:30": "caps `periods` at 30",

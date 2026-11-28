@@ -28,7 +28,7 @@ import {
   type UniquesArgs,
   type MetricResult,
   type TopResult,
-  type TimeseriesPoint,
+  type TimeseriesResult,
   type UniquesView,
 } from "../src/react/index.js";
 
@@ -42,7 +42,7 @@ const metricRef = makeFunctionReference<"query", HostArgs<MetricArgs>, MetricRes
   "analytics:metric",
 );
 const topRef = makeFunctionReference<"query", HostArgs<TopArgs>, TopResult>("analytics:top");
-const timeseriesRef = makeFunctionReference<"query", HostArgs<TimeseriesArgs>, TimeseriesPoint[]>(
+const timeseriesRef = makeFunctionReference<"query", HostArgs<TimeseriesArgs>, TimeseriesResult>(
   "analytics:timeseries",
 );
 const uniquesRef = makeFunctionReference<"query", HostArgs<UniquesArgs>, UniquesView>(
@@ -84,7 +84,7 @@ describe("react hooks — arg passing + reactive return", () => {
   });
 
   it("useTimeseries forwards ref + args and returns points", () => {
-    nextReturn = [{ bucket: 0, count: 5 }];
+    nextReturn = { points: [{ bucket: 0, count: 5 }], truncated: true };
     const { result } = renderHook(() =>
       useTimeseries(timeseriesRef, {
         name: "visit",
@@ -92,16 +92,16 @@ describe("react hooks — arg passing + reactive return", () => {
         range: {},
       }),
     );
-    expect(result.current).toEqual([{ bucket: 0, count: 5 }]);
+    expect(result.current).toEqual({ points: [{ bucket: 0, count: 5 }], truncated: true });
     expect(calls[0]!.ref).toBe(timeseriesRef);
   });
 
   it("useUniques forwards ref + args and returns the view", () => {
-    nextReturn = { dau: 1, wau: 1, mau: 1, trend: [] };
+    nextReturn = { dau: 1, wau: 1, mau: 1, trend: [], truncated: true };
     const { result } = renderHook(() =>
       useUniques(uniquesRef, { range: {}, granularity: "day" }),
     );
-    expect(result.current).toEqual({ dau: 1, wau: 1, mau: 1, trend: [] });
+    expect(result.current).toEqual({ dau: 1, wau: 1, mau: 1, trend: [], truncated: true });
     expect(calls[0]!.ref).toBe(uniquesRef);
   });
 

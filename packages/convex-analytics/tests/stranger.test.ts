@@ -66,10 +66,13 @@ describe("stranger test — a game backend (anthm-fr-shaped)", () => {
         range: { from: D(15, 10, 0), to: D(15, 10, 5) },
       }),
     );
-    expect(live).toEqual([
-      { bucket: D(15, 10, 0), count: 2 },
-      { bucket: D(15, 10, 1), count: 1 },
-    ]);
+    expect(live).toEqual({
+      points: [
+        { bucket: D(15, 10, 0), count: 2 },
+        { bucket: D(15, 10, 1), count: 1 },
+      ],
+      truncated: false,
+    });
 
     // Once-per-outcome: a refreshed/retried solve counts once.
     const first = await t.run(async (ctx) =>

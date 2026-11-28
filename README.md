@@ -84,8 +84,8 @@ Full reference: [docs/client-sdk.md](docs/client-sdk.md) (main entry, `./convex.
 | [`track(ctx, name, opts?)`](docs/client-sdk.md#track) | `AnalyticsClient` method, mutation | Store one event and bump its rollups; returns `"tracked"`, `"dropped"` or `"duplicate"` |
 | [`metric(ctx, name, opts?)`](docs/client-sdk.md#metric) | `AnalyticsClient` method, query | `{ count, truncated }`: event count, optionally in a `range` and filtered by one dimension value (rollup path reads at most 10,000 rows) |
 | [`top(ctx, name, dimension, opts?)`](docs/client-sdk.md#top) | `AnalyticsClient` method, query | `{ rows, truncated }`: values of one dimension ranked by count, from at most 10,000 rollup rows |
-| [`timeseries(ctx, name, opts)`](docs/client-sdk.md#timeseries) | `AnalyticsClient` method, query | Counts per minute, hour or day bucket |
-| [`uniques(ctx, opts)`](docs/client-sdk.md#uniques) | `AnalyticsClient` method, query | Distinct subjects: `dau`, `wau`, `mau`, `trend` |
+| [`timeseries(ctx, name, opts)`](docs/client-sdk.md#timeseries) | `AnalyticsClient` method, query | `{ points, truncated }`: counts per minute, hour or day bucket, from at most 10,000 rollup rows (one per bucket), oldest first |
+| [`uniques(ctx, opts)`](docs/client-sdk.md#uniques) | `AnalyticsClient` method, query | Distinct subjects: `{ dau, wau, mau, trend, truncated }`, from at most 10,000 subjects, newest first |
 | [`funnel(ctx, steps, opts)`](docs/client-sdk.md#funnel) | `AnalyticsClient` method, query | `{ steps, truncated }`: ordered step conversion per `subjectRef`, at most 10,000 events per step |
 | [`retention(ctx, opts)`](docs/client-sdk.md#retention) | `AnalyticsClient` method, query | `{ cohorts, truncated }`: cohorts by first-seen bucket, from at most 10,000 subjects |
 | [`distribution(ctx, name, measure, opts)`](docs/client-sdk.md#distribution) | `AnalyticsClient` method, query | Histogram of a numeric prop, with `truncated`, from at most 50,000 events |
@@ -103,7 +103,8 @@ Full reference: [docs/client-sdk.md](docs/client-sdk.md) (main entry, `./convex.
 | [`TopRow`](docs/client-sdk.md#toprow) | `@vllnt/convex-analytics`, `./react` (type) | `{ value, count }` |
 | [`TopResult`](docs/client-sdk.md#topresult) | `@vllnt/convex-analytics`, `./react` (type) | `{ rows, truncated }` |
 | [`TimeseriesPoint`](docs/client-sdk.md#timeseriespoint) | `@vllnt/convex-analytics`, `./react` (type) | `{ bucket, count }` |
-| [`UniquesView`](docs/client-sdk.md#uniquesview) | `@vllnt/convex-analytics`, `./react` (type) | `{ dau, wau, mau, trend }` |
+| [`TimeseriesResult`](docs/client-sdk.md#timeseriesresult) | `@vllnt/convex-analytics`, `./react` (type) | `{ points, truncated }` |
+| [`UniquesView`](docs/client-sdk.md#uniquesview) | `@vllnt/convex-analytics`, `./react` (type) | `{ dau, wau, mau, trend, truncated }` |
 | [`FunnelStep`](docs/client-sdk.md#funnelstep) | `@vllnt/convex-analytics` (type) | `{ name, count, rate }` |
 | [`FunnelResult`](docs/client-sdk.md#funnelresult) | `@vllnt/convex-analytics` (type) | `{ steps, truncated }` |
 | [`RetentionCohort`](docs/client-sdk.md#retentioncohort) | `@vllnt/convex-analytics` (type) | `{ cohort, size, retained }` |
@@ -162,7 +163,7 @@ export const proSignups = query({
     const range = { from, to };
     const where = { dim: "plan", val: "pro" };
     const { count: total } = await analytics.metric(ctx, "signup", { range, where });
-    const daily = await analytics.timeseries(ctx, "signup", { granularity: "day", range, where });
+    const { points: daily } = await analytics.timeseries(ctx, "signup", { granularity: "day", range, where });
     return { total, daily };
   },
 });
@@ -428,24 +429,25 @@ them as `400 { "error", "code" }`. Branch on `data.code`.
 - Rollup values are strings: `true`, `1` and `null` become `"true"`, `"1"` and `"null"`, so
   `top` returns strings and `where: { dim, val: 1 }` also matches the string `"1"`.
 - `top`, and `metric` with a `range` or `where`, read only `day` rollups: if `granularities`
-  leaves out `"day"` they return `[]` and `0`. `timeseries` at a granularity you do not write
-  returns `[]`. An empty `granularities` array means `["day"]`.
+  leaves out `"day"` they return no rows and a count of 0. `timeseries` at a granularity you do
+  not write returns no points. An empty `granularities` array means `["day"]`.
 - `timeseries` returns only buckets that have events; it does not fill gaps with zeros.
 - `metric` without `range` and `where` reads a lifetime counter (16 shards) that `prune` and
   `backfill` never change.
-- Capped reads tell you when they were cut short: `metric`, `top`, `funnel`, `retention` and
-  `distribution` return `truncated: boolean`, which is `true` only when more rows matched than
-  the cap (reaching the cap exactly is not flagged). The result then covers the oldest rows
-  read; narrow the range. `top` without a range is the exception: it reads by value, so a cut
-  keeps the values that sort first and may undercount the last one; pass a range. REST
-  `GET /metric` and `GET /top` return the same flag.
-- `metric` (except the lifetime counter) and `top` read at most 10,000 rollup rows, oldest
-  bucket first (`top` without a range: in value order). `metric` with a `range` or `where` reads one row per day bucket of that series.
+- Capped reads tell you when they were cut short: `metric`, `top`, `timeseries`, `uniques`,
+  `funnel`, `retention` and `distribution` return `truncated: boolean`, which is `true` only
+  when more rows matched than the cap (reaching the cap exactly is not flagged). The result then
+  covers the oldest rows read; narrow the range. `top` without a range is an exception: it reads
+  by value, so a cut keeps the values that sort first and may undercount the last one; pass a
+  range. `uniques` is the other: it reads newest first (see below). REST `GET /metric`,
+  `GET /top`, `GET /timeseries` and `GET /uniques` return the same flag.
+- `metric` (except the lifetime counter), `top` and `timeseries` read at most 10,000 rollup
+  rows, oldest bucket first (`top` without a range: in value order). `metric` with a `range` or
+  `where`, and `timeseries`, read one row per bucket of that series, so a cut `timeseries`
+  returns complete points for the oldest 10,000 buckets and leaves out the newer ones.
   `top` without range bounds reads only that dimension's rows (one per value per day); with a
   `from` or `to` it reads every dimension's rows of the buckets in range.
 - `top`: `limit` defaults to 20 and is capped at 100.
-- `timeseries` and `uniques` collect all matching rows; very wide ranges can hit Convex's
-  per-function read and time limits: narrow the range.
 - `funnel` reads at most 10,000 events per step, oldest first, and skips events without
   `subjectRef`. Default range: the 30 days before `range.to` (or now).
 - `retention` reads at most 10,000 subjects and caps `periods` at 30. A subject counts only in
@@ -456,6 +458,12 @@ them as `400 { "error", "code" }`. Branch on `data.code`.
   `trend`, which has one entry per `granularity` bucket that has a subject (empty buckets are left
   out of both; per hour with `"hour"`), and a subject seen again after
   `range.to` is not counted. Default range: the 30 days before `range.to`.
+- `uniques` reads at most 10,000 subjects, newest last-seen first, so `wau` and `mau` (windows
+  that end at `range.to`) stay exact as long as the cut falls before them. Each subject row is
+  one distinct subject, so a cut never double-counts. With `truncated: true`, `wau`, `mau` and
+  every `trend` entry are lower bounds: `trend` buckets older than the oldest subject read are
+  missing, that oldest bucket may be partial, and `dau` averages only the buckets returned, so
+  it can be higher or lower than the full value. Narrow the range for exact numbers.
 - `distribution` reads at most 50,000 events, oldest first, then applies `where`; non-numeric
   measure values are ignored. Default `range.from` is 0.
 - `list` clamps `numItems` to 1,000: a larger value returns a 1,000-event page without an
@@ -471,8 +479,8 @@ them as `400 { "error", "code" }`. Branch on `data.code`.
   `analytics:close-sessions`) every 30 minutes; each deletes or closes at
   most 500 rows per run and reschedules itself, and they page through scopes 100 at a time.
 - `backfill` reads at most 50,001 events and throws if there are more than 50,000.
-- The `metric`, `top`, `funnel`, `retention`, `distribution` and `backfill` caps are upper
-  bounds: Convex's own per-function limits on documents read and execution time can end the call
+- The `metric`, `top`, `timeseries`, `uniques`, `funnel`, `retention`, `distribution` and
+  `backfill` caps are upper bounds: Convex's own per-function limits on documents read and execution time can end the call
   earlier (a `funnel` reads up to 10,000 events per step, and 50,000 `distribution` events can
   exceed them), so narrow the range (or, for `backfill`, the retained events) when a call fails.
 - REST routes exist only when the component is mounted with `httpPrefix` (it must start with

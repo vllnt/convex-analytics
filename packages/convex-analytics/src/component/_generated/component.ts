@@ -171,7 +171,10 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
           scope: string;
           where?: { dim: string; val: string | number | boolean | null };
         },
-        Array<{ bucket: number; count: number }>,
+        {
+          points: Array<{ bucket: number; count: number }>;
+          truncated: boolean;
+        },
         Name
       >;
       top: FunctionReference<
@@ -199,6 +202,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
           dau: number;
           mau: number;
           trend: Array<{ bucket: number; uniques: number }>;
+          truncated: boolean;
           wau: number;
         },
         Name

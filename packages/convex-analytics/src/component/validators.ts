@@ -59,12 +59,19 @@ export const topView = v.object({ rows: v.array(topRow), truncated: v.boolean() 
 /** A `(bucket, count)` pair for `timeseries`. */
 export const timeseriesPoint = v.object({ bucket: v.number(), count: v.number() });
 
-/** DAU/WAU/MAU rollup of distinct subjects. */
+/** `timeseries` result: points oldest bucket first, and whether a read cap left out newer buckets. */
+export const timeseriesView = v.object({
+  points: v.array(timeseriesPoint),
+  truncated: v.boolean(),
+});
+
+/** DAU/WAU/MAU rollup of distinct subjects, and whether a read cap left out older subjects. */
 export const uniquesView = v.object({
   dau: v.number(),
   wau: v.number(),
   mau: v.number(),
   trend: v.array(v.object({ bucket: v.number(), uniques: v.number() })),
+  truncated: v.boolean(),
 });
 
 /** A single funnel step result. */

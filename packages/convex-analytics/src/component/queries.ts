@@ -10,7 +10,7 @@ import {
   granularityValidator,
   metricView,
   topView,
-  timeseriesPoint,
+  timeseriesView,
   uniquesView,
   funnelView,
   retentionView,
@@ -32,6 +32,8 @@ const TOTAL = "";
 
 /** Most rollup rows one `metric` (rollup path) or `top` call reads. */
 const ROLLUP_READ_CAP = 10000;
+/** Most subjects one `uniques` call reads. */
+const UNIQUES_SUBJECT_CAP = 10000;
 /** Most events one `funnel` call reads per step. */
 const FUNNEL_STEP_CAP = 10000;
 /** Most subjects one `retention` call reads. */
@@ -193,7 +195,11 @@ export const top = query({
   },
 });
 
-/** Bucketed counts over a range, optionally filtered by one dimension value. */
+/**
+ * Bucketed counts over a range, optionally filtered by one dimension value. Reads at most
+ * `ROLLUP_READ_CAP` rollup rows (one per bucket), oldest first; `truncated` is set when newer
+ * buckets are left out.
+ */
 export const timeseries = query({
   args: {
     scope: v.string(),
@@ -202,7 +208,7 @@ export const timeseries = query({
     range: rangeValidator,
     where: v.optional(whereValidator),
   },
-  returns: v.array(timeseriesPoint),
+  returns: timeseriesView,
   handler: async (ctx, args) => {
     assertNonEmpty("scope", args.scope);
     assertNonEmpty("name", args.name);
@@ -212,13 +218,19 @@ export const timeseries = query({
     const dim = args.where ? args.where.dim : TOTAL;
     const val = args.where ? valKey(args.where.val) : TOTAL;
 
-    const rollups = await seriesInRange(ctx, args.scope, args.name, gran, dim, val, args.range)
-      .collect();
-    return rollups.map((r) => ({ bucket: r.bucket, count: r.count }));
+    const { rows, truncated } = await takeCapped(
+      seriesInRange(ctx, args.scope, args.name, gran, dim, val, args.range),
+      ROLLUP_READ_CAP,
+    );
+    return { points: rows.map((r) => ({ bucket: r.bucket, count: r.count })), truncated };
   },
 });
 
-/** DAU/WAU/MAU distinct-subject counts from the subjects table. */
+/**
+ * DAU/WAU/MAU distinct-subject counts from the subjects table. Reads at most
+ * `UNIQUES_SUBJECT_CAP` subjects, newest last-seen first, so the `wau` / `mau` windows ending at
+ * `to` stay exact longest; `truncated` is set when older subjects are left out.
+ */
 export const uniques = query({
   args: {
     scope: v.string(),
@@ -233,12 +245,15 @@ export const uniques = query({
     const to = args.range.to ?? now;
     const from = args.range.from ?? to - 30 * 24 * 60 * 60 * 1000;
 
-    const subjects = await ctx.db
-      .query("subjects")
-      .withIndex("by_scope_lastSeen", (q) =>
-        q.eq("scope", args.scope).gte("lastSeen", from).lte("lastSeen", to),
-      )
-      .collect();
+    const { rows: subjects, truncated } = await takeCapped(
+      ctx.db
+        .query("subjects")
+        .withIndex("by_scope_lastSeen", (q) =>
+          q.eq("scope", args.scope).gte("lastSeen", from).lte("lastSeen", to),
+        )
+        .order("desc"),
+      UNIQUES_SUBJECT_CAP,
+    );
 
     const size = bucketSize(args.granularity);
     const trendBuckets = new Map<number, Set<string>>();
@@ -266,7 +281,7 @@ export const uniques = query({
         ? Math.round(trend.reduce((sum, p) => sum + p.uniques, 0) / trend.length)
         : 0;
 
-    return { dau, wau, mau, trend };
+    return { dau, wau, mau, trend, truncated };
   },
 });
 

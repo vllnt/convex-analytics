@@ -111,8 +111,9 @@ describe("timeseries", () => {
     const r = await t.query(api.queries.timeseries, {
       scope: "default", name: "view", granularity: "day", range: {},
     });
-    expect(r.map((p) => p.count)).toEqual([2, 1]);
-    expect(r[0]!.bucket).toBeLessThan(r[1]!.bucket);
+    expect(r.points.map((p) => p.count)).toEqual([2, 1]);
+    expect(r.points[0]!.bucket).toBeLessThan(r.points[1]!.bucket);
+    expect(r.truncated).toBe(false);
   });
 
   it("filters by a dimension value and by range bounds", async () => {
@@ -126,7 +127,7 @@ describe("timeseries", () => {
       scope: "default", name: "view", granularity: "day",
       range: { from: D(1), to: D(1, 23) }, where: { dim: "c", val: "a" },
     });
-    expect(r).toEqual([{ bucket: Date.UTC(2026, 0, 1), count: 1 }]);
+    expect(r).toEqual({ points: [{ bucket: Date.UTC(2026, 0, 1), count: 1 }], truncated: false });
   });
 
   it("excludes buckets below the from bound", async () => {
@@ -135,7 +136,7 @@ describe("timeseries", () => {
     const r = await t.query(api.queries.timeseries, {
       scope: "default", name: "view", granularity: "day", range: { from: D(5) },
     });
-    expect(r).toEqual([{ bucket: Date.UTC(2026, 0, 9), count: 1 }]);
+    expect(r.points).toEqual([{ bucket: Date.UTC(2026, 0, 9), count: 1 }]);
   });
 });
 
@@ -174,10 +175,10 @@ describe("without the day granularity", () => {
     expect((await t.query(api.queries.metric, { ...q, range: {} })).count).toBe(0);
     expect((await t.query(api.queries.metric, q)).count).toBe(1);
     expect(
-      await t.query(api.queries.timeseries, { ...q, granularity: "day", range: {} }),
+      (await t.query(api.queries.timeseries, { ...q, granularity: "day", range: {} })).points,
     ).toEqual([]);
     expect(
-      await t.query(api.queries.timeseries, { ...q, granularity: "hour", range: {} }),
+      (await t.query(api.queries.timeseries, { ...q, granularity: "hour", range: {} })).points,
     ).toEqual([{ bucket: D(1), count: 1 }]);
   });
 });
@@ -219,7 +220,7 @@ describe("uniques", () => {
     const r = await t.query(api.queries.uniques, {
       scope: "default", granularity: "day", range: { from: D(20), to: D(25) },
     });
-    expect(r).toEqual({ dau: 0, wau: 0, mau: 0, trend: [] });
+    expect(r).toEqual({ dau: 0, wau: 0, mau: 0, trend: [], truncated: false });
   });
 
   it("defaults the range to the last 30 days when omitted", async () => {
@@ -452,7 +453,7 @@ describe("minute granularity", () => {
       granularity: "minute",
       range: { from: m(0), to: m(5) },
     });
-    expect(ts).toEqual([
+    expect(ts.points).toEqual([
       { bucket: m(0), count: 2 },
       { bucket: m(1), count: 1 },
     ]);
