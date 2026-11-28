@@ -45,6 +45,8 @@ const FORBIDDEN = [
   "ROADMAP.md",
   "CONTRIBUTING.md",
   "docs/REBUILD.md",
+  // A duplicate build of src/test.ts; the ./test entry points at the source.
+  "dist/test.js",
   "tests",
   "specs",
 ];
