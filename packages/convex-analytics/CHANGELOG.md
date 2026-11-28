@@ -29,6 +29,15 @@ query you pass must return that shape. REST `GET /top` now answers `{ rows, trun
 instead of a bare array: read `body.rows`. `GET /metric` keeps `name` and `count` and adds
 `truncated`; `distribution` adds `truncated` to its existing object.
 
+**Breaking:** the component no longer mounts the `@convex-dev/aggregate` child. The next deploy
+prints `Unmounted component analytics/aggregate` and `Unmounted component
+analytics/aggregate/batchWorker` (with your mount name in place of `analytics`) and succeeds;
+your events, rollups, counters and `track` keep working with no migration. Convex keeps the old
+child's tables (`btree`, `btreeNode`, `pendingOperations`, `deadLetterOperations`, and
+`workers` / `workerState` of its `batchWorker`) and their rows, unmounted: nothing reads or
+writes them, and `0.1.0` had stored one B-tree entry per tracked event there. Hosts need do
+nothing; delete that data yourself if you do not want to keep it.
+
 ### Added
 
 - Bounded reads with a `truncated` flag: `metric` (every rollup path; the unfiltered lifetime
@@ -129,14 +138,14 @@ instead of a bare array: read `body.rows`. `GET /metric` keeps `name` and `count
   The test suite runs on `convex` 1.51.0, and the README and docs examples are type-checked
   against 1.45.0.
 - Dependencies since `0.1.0`: `@convex-dev/rate-limiter` `^0.3.2` → `^0.4.3` (its component adds a
-  `pendingUpdates` table, created on deploy), `@convex-dev/aggregate` `^0.3.0` → `^0.3.4` and
+  `pendingUpdates` table and mounts its own `batchWorker` child, both created on deploy) and
   `@convex-dev/sharded-counter` `^0.2.1` → `^0.2.4`.
 - Reads touch less data: `metric`, `top` and `timeseries` read only the requested series in the
   requested range (`rollups.by_scope_name_dim_val` is replaced by
   `by_scope_name_gran_dim_val_bucket`), and `uniques` reads only subjects active in range
   through a new `subjects.by_scope_lastSeen` index.
 - `track` no longer writes to the `@convex-dev/aggregate` child: no query read it. One fewer
-  component call and B-tree write per tracked event. The child stays mounted.
+  component call and B-tree write per tracked event.
 - Drop the unused `events.by_scope_subject_ts`, `events.by_scope_session_ts` and
   `sessions.by_scope_lastTs` indexes (2 fewer index writes per event, 1 fewer per session write).
 - Docs: Limits and gotchas now state that write throughput per `(scope, name)` is limited by
@@ -158,6 +167,11 @@ instead of a bare array: read `body.rows`. `GET /metric` keeps `name` and `count
   lives in `packages/convex-analytics/`; pnpm through Corepack, no install-time `npx` download.
 
 ### Removed
+
+- The `@convex-dev/aggregate` child component and dependency (nothing read or wrote it), and
+  with it `@convex-dev/batch-worker` 0.3.3 and `convex-helpers` 0.1.128. `react` is no longer
+  pulled in as a required peer for backend-only hosts. `@convex-dev/rate-limiter` still depends
+  on `@convex-dev/batch-worker` 0.3.5 and `convex-helpers`.
 
 - The repository's `llms-full.txt` bundle; use `llms.txt`.
 - `dist/test.*` from the package: an unused build of `src/test.ts`. `./test` is unchanged.

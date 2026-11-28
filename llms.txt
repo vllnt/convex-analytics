@@ -13,8 +13,7 @@ subjects, `distribution` 50,000 events, and each returns `truncated: boolean` (`
 `retention` → `{ cohorts, truncated }`); `list` clamps `numItems` to 1,000. Subjects, sessions and props are opaque host data; the component reads
 no auth. Opt-in entries: `@vllnt/convex-analytics/web` (web dimensions, user-agent and geo
 helpers), `@vllnt/convex-analytics/react` (hooks), `@vllnt/convex-analytics/test` (convex-test
-helper). Peer dependency: `convex@^1.45.0` (`react@>=18` optional, imported only by `./react`;
-a transitive dependency still declares `react` as a required peer).
+helper). Peer dependency: `convex@^1.45.0` (`react@>=18` optional, imported only by `./react`).
 
 These docs ship inside the npm package at `node_modules/@vllnt/convex-analytics/` and match the
 installed version, as do `src/` and `CHANGELOG.md`.

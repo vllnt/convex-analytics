@@ -69,7 +69,6 @@
     "build:codegen": "pnpm codegen && pnpm build"
   },
   "dependencies": {
-    "@convex-dev/aggregate": "^0.3.4",
     "@convex-dev/rate-limiter": "^0.4.3",
     "@convex-dev/sharded-counter": "^0.2.4"
   },

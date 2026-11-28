@@ -26,7 +26,7 @@ packages/
       react/index.tsx          # optional ./react hooks (useMetric/useTop/useTimeseries/useUniques)
       component/
         schema.ts              # events, rollups, subjects, sessions, scopes, config (sandboxed)
-        convex.config.ts       # defineComponent("analytics") + aggregate/shardedCounter/rateLimiter
+        convex.config.ts       # defineComponent("analytics") + shardedCounter/rateLimiter
         mutations.ts           # track, configure, configSet
         queries.ts             # metric, top, timeseries, uniques, funnel, retention, distribution, list, configGet
         internal_mutations.ts  # crons: prune, closeSessions; backfill
@@ -90,9 +90,7 @@ The component never reads host or sibling tables. Host data enters only as opaqu
 - **Optional `./react` layer.** Hooks wrap `convex/react`'s `useQuery` over the host's
   re-exported aggregate query refs (`metric`, `top`, `timeseries`, `uniques`) — typed for
   aggregate results only; access control and `scope` belong to the host query. `react` is an optional peer dep (`convex` is
-  required) and only `./react` imports it. Backend-only consumers can still get React installed:
-  `@convex-dev/aggregate` 0.3.4 depends on `@convex-dev/batch-worker` 0.3.3, which declares
-  `react` as a required peer, so package managers may install it. Render-tested and coverage-included at 100%.
+  required) and only `./react` imports it. Render-tested and coverage-included at 100%.
 - **Auth-agnostic.** No auth library assumed. The host resolves identity, gates access, and
   passes opaque refs in. REST routes gate on an `x-api-key` matching the host-configured
   `apiKeys` config row (the loop does not stop at the first differing character).
@@ -102,7 +100,7 @@ The component never reads host or sibling tables. Host data enters only as opaqu
 - Mutations in `mutations.ts`, queries in `queries.ts`; crons in `internal_mutations.ts`.
 - Explicit `args` + `returns` on every Convex function.
 - Host data via typed generics / host-supplied validator — never `v.any()`.
-- Runtime deps: only official `@convex-dev/*` (aggregate, sharded-counter, rate-limiter).
+- Runtime deps: only official `@convex-dev/*` (sharded-counter, rate-limiter).
 - Dependency age gate: `minimumReleaseAge` (7 days) and `minimumReleaseAgeExclude` live in
   `pnpm-workspace.yaml`; pnpm 10 ignores them under `package.json` `pnpm`.
 - This is a monorepo; each package stays green independently (`pnpm typecheck`, `pnpm test`).

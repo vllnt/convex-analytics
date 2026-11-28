@@ -134,6 +134,5 @@ component mutation `configSet` writes any key, including the REST `apiKeys` arra
 
 | Component      | Package                       | Role                                     |
 | -------------- | ----------------------------- | ---------------------------------------- |
-| aggregate      | `@convex-dev/aggregate`       | Mounted; not written or read. |
 | shardedCounter | `@convex-dev/sharded-counter` | O(1) total per `(scope, name)` (16 shards). |
 | rateLimiter    | `@convex-dev/rate-limiter`    | Token bucket per `(scope, sessionRef)` at ingest. |

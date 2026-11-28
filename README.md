@@ -481,22 +481,20 @@ them as `400 { "error", "code" }`. Branch on `data.code`.
   request is checked against and writes to the `"default"` scope.
 - `POST /track` rejects invalid JSON and a non-object body with 400 before it checks the API
   key; the other body checks run after the key check.
-- `@convex-dev/aggregate` is mounted as a child component but nothing writes or reads it.
-- Peer warnings: `@convex-dev/aggregate` 0.3.4 pins `convex-helpers@0.1.128` (peer
-  `convex ^1.46.0`), so `convex` 1.45 always warns although this package's peer is `^1.45.0`.
-  `@convex-dev/batch-worker` accepts a range of `convex-helpers` versions, and newer ones may ask
-  for a higher `convex` (`convex-helpers` 0.1.137 asks for `^1.49.0`).
+- Peer warnings: `@convex-dev/rate-limiter` 0.4.3 depends on `@convex-dev/batch-worker` 0.3.5,
+  which accepts `convex-helpers@^0.1.127`. Package managers install a recent `convex-helpers`,
+  and recent ones ask for a higher `convex` (0.1.136 asks for `^1.46.0`, 0.1.137 for `^1.49.0`),
+  so `convex` 1.45 warns although this package's peer is `^1.45.0`.
 - Importing `@vllnt/convex-analytics/convex.config` in plain Node fails with
-  `ERR_MODULE_NOT_FOUND` inside `@convex-dev/batch-worker`; the Convex CLI bundler loads it fine.
+  `ERR_MODULE_NOT_FOUND` inside `@convex-dev/batch-worker` (a child of
+  `@convex-dev/rate-limiter`); the Convex CLI bundler loads it fine.
 - `@vllnt/convex-analytics/test` is TypeScript source that calls `import.meta.glob`: run it
   under Vitest (or Vite) with `convex-test`.
 
 ## Compatibility
 
 - `convex`: peer `^1.45.0`, required. `convex` 1.45.0 itself requires Node 20 or later.
-- `react`: peer `>=18.0.0`, optional; only `@vllnt/convex-analytics/react` imports React. A
-  transitive dependency (`@convex-dev/batch-worker` 0.3.3, via `@convex-dev/aggregate`) declares
-  `react` as a required peer, so package managers may install it in a backend-only app.
+- `react`: peer `>=18.0.0`, optional; only `@vllnt/convex-analytics/react` imports React.
 - Node: `engines` is `>=20`, because `convex` 1.45.0 (the lowest supported peer) requires it.
 - ESM only; there is no CommonJS build.
 - The component's functions run in Convex's default runtime. `./web` helpers are plain
@@ -533,7 +531,7 @@ test("signups are counted by plan", async () => {
 ```
 
 `register(t, name?)` registers the component under `name` (default `"analytics"`) and its
-child components under `<name>/aggregate`, `<name>/shardedCounter` and `<name>/rateLimiter`.
+child components under `<name>/shardedCounter` and `<name>/rateLimiter`.
 
 ## Security
 

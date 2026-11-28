@@ -52,11 +52,10 @@ matching row.
 
 | Component      | Package                       | Role                                               |
 | -------------- | ----------------------------- | -------------------------------------------------- |
-| aggregate      | `@convex-dev/aggregate`       | Mounted; not written or read. |
 | shardedCounter | `@convex-dev/sharded-counter` | O(1) total per `(scope, name)` (16 shards).        |
 | rateLimiter    | `@convex-dev/rate-limiter`    | Token bucket per `(scope, sessionRef)` (100/min, burst 10). |
 
-All three are mounted in `src/component/convex.config.ts` with `component.use(...)`.
+Both are mounted in `src/component/convex.config.ts` with `component.use(...)`.
 
 ## Crons
 

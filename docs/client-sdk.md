@@ -426,8 +426,8 @@ interface EventView {
 ### convex.config default export
 
 `@vllnt/convex-analytics/convex.config` exports the component definition (named
-`"analytics"`). It mounts three child components: `@convex-dev/aggregate` (mounted, not used),
-`@convex-dev/sharded-counter` and `@convex-dev/rate-limiter`. Mount it once per partition set;
+`"analytics"`). It mounts two child components: `@convex-dev/sharded-counter` and
+`@convex-dev/rate-limiter`. Mount it once per partition set;
 pass `{ name }` to mount it twice and `{ httpPrefix }` to expose the [REST API](./api-reference.md).
 
 ```ts
@@ -466,8 +466,8 @@ register(t: TestConvex<SchemaDefinition<GenericSchema, boolean>>, name?: string)
 ```
 
 From `@vllnt/convex-analytics/test`. Registers the component with a `convex-test` instance under
-`name` (default `"analytics"`) and its child components under `<name>/aggregate`,
-`<name>/shardedCounter` and `<name>/rateLimiter`. The entry is TypeScript source that uses
+`name` (default `"analytics"`) and its child components under `<name>/shardedCounter` and
+`<name>/rateLimiter`. The entry is TypeScript source that uses
 `import.meta.glob`, so run it under Vitest. See the README [Testing](../README.md#testing) section.
 
 ### test default export
