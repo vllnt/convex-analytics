@@ -17,8 +17,38 @@ input must handle these errors before upgrading from `^0.1.0`. Node 20 or later 
 The next `convex deploy` also builds the new indexes (see **Changed**) over existing rows, which
 takes longer on large `rollups` and `subjects` tables.
 
+**Breaking:** four reads now return an object that carries `truncated: boolean`:
+`metric` → `{ count, truncated }`, `top` → `{ rows, truncated }`, `funnel` →
+`{ steps, truncated }` and `retention` → `{ cohorts, truncated }` (component queries and
+`AnalyticsClient` methods alike). Read `(await analytics.metric(ctx, name)).count`,
+`(await analytics.top(ctx, name, dim)).rows`, `(await analytics.funnel(ctx, steps, opts)).steps`
+and `(await analytics.retention(ctx, opts)).cohorts`, and update host query `returns`
+validators to match. The React hooks follow: `useMetric` returns `MetricResult`
+(`{ count, truncated }`) and `useTop` returns `TopResult` (`{ rows, truncated }`), so the host
+query you pass must return that shape. REST `GET /top` now answers `{ rows, truncated }`
+instead of a bare array: read `body.rows`. `GET /metric` keeps `name` and `count` and adds
+`truncated`; `distribution` adds `truncated` to its existing object, so add
+`truncated: v.boolean()` to any host `returns` validator that passes its result through.
+
+**Breaking:** the component no longer mounts the `@convex-dev/aggregate` child. The next deploy
+prints `Unmounted component analytics/aggregate` and `Unmounted component
+analytics/aggregate/batchWorker` (with your mount name in place of `analytics`) and succeeds;
+your events, rollups, counters and `track` keep working with no migration. Convex keeps the old
+child's tables (`btree`, `btreeNode`, `pendingOperations`, `deadLetterOperations`, and
+`workers` / `workerState` of its `batchWorker`) and their rows, unmounted: nothing reads or
+writes them, and `0.1.0` had stored one B-tree entry per tracked event there. Hosts need do
+nothing; delete that data yourself if you do not want to keep it.
+
 ### Added
 
+- Bounded reads with a `truncated` flag: `metric` (every rollup path; the unfiltered lifetime
+  counter is unchanged and always `truncated: false`) and `top` read at most 10,000 rollup
+  rows (`top` without range bounds reads only the requested dimension's rows), and `funnel`
+  (10,000 events per step), `retention` (10,000 subjects) and `distribution` (50,000 events)
+  keep their caps. Each read takes one row past its cap, so `truncated` is `true` only when more
+  rows exist, never when exactly the cap matched. `list` clamps `numItems` to 1,000 (no error;
+  the cursor keeps paging). New types `MetricResult`, `TopResult`, `FunnelResult` and
+  `RetentionResult`.
 - The npm package now ships the user docs (`docs/*.md`), `llms.txt` and `CHANGELOG.md`, so
   `node_modules/@vllnt/convex-analytics/` holds docs that match the installed version.
   `llms.txt` links to them with relative paths.
@@ -69,6 +99,8 @@ takes longer on large `rollups` and `subjects` tables.
 
 ### Changed
 
+- `list` returns at most 1,000 events per page: a larger `numItems` is clamped, not refused.
+  A host that reads a single page gets fewer events; keep paging with `continueCursor`.
 - Calls that now throw for input they accepted before; handle `data.code` or fix the input:
   - `track` with an empty `scope`, `name`, `subjectRef`, `sessionRef`, `dedupeKey` or
     `dimensions` entry (`EMPTY_STRING`), a `NaN` or infinite `ts` (`INVALID_TIMESTAMP`), a
@@ -108,21 +140,21 @@ takes longer on large `rollups` and `subjects` tables.
   The test suite runs on `convex` 1.51.0, and the README and docs examples are type-checked
   against 1.45.0.
 - Dependencies since `0.1.0`: `@convex-dev/rate-limiter` `^0.3.2` → `^0.4.3` (its component adds a
-  `pendingUpdates` table, created on deploy), `@convex-dev/aggregate` `^0.3.0` → `^0.3.4` and
+  `pendingUpdates` table and mounts its own `batchWorker` child, both created on deploy) and
   `@convex-dev/sharded-counter` `^0.2.1` → `^0.2.4`.
 - Reads touch less data: `metric`, `top` and `timeseries` read only the requested series in the
   requested range (`rollups.by_scope_name_dim_val` is replaced by
   `by_scope_name_gran_dim_val_bucket`), and `uniques` reads only subjects active in range
   through a new `subjects.by_scope_lastSeen` index.
 - `track` no longer writes to the `@convex-dev/aggregate` child: no query read it. One fewer
-  component call and B-tree write per tracked event. The child stays mounted.
+  component call and B-tree write per tracked event.
 - Drop the unused `events.by_scope_subject_ts`, `events.by_scope_session_ts` and
   `sessions.by_scope_lastTs` indexes (2 fewer index writes per event, 1 fewer per session write).
 - Docs: Limits and gotchas now state that write throughput per `(scope, name)` is limited by
   shared rollup, counter and rate-limit rows (parallel bursts can fail with an optimistic
   concurrency error, `500` on `POST /track`, and the event is not stored; retry), that Convex's
   per-function read and time limits can end `funnel`, `retention`, `distribution` and
-  `backfill` before their caps, and that a very large `list` `numItems` can hit them too. The
+  `backfill` before their caps. The
   docs name the crons (`analytics:prune-events`, `analytics:close-sessions`), say the rate limit
   is per `(scope, sessionRef)`, list each method's errors, document the `scopes` table (six tables,
   not five) and the `(scope, name)` key of the sharded counter, and add an input-error table,
@@ -138,6 +170,10 @@ takes longer on large `rollups` and `subjects` tables.
 
 ### Removed
 
+- The `@convex-dev/aggregate` child component and dependency (nothing read or wrote it), and
+  with it `@convex-dev/batch-worker` 0.3.3 and `convex-helpers` 0.1.128. `react` is no longer
+  pulled in as a required peer for backend-only hosts. `@convex-dev/rate-limiter` still depends
+  on `@convex-dev/batch-worker` 0.3.5 and `convex-helpers`.
 - The repository's `llms-full.txt` bundle; use `llms.txt`.
 - `dist/test.*` from the package: an unused build of `src/test.ts`. `./test` is unchanged.
 

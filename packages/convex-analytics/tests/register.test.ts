@@ -32,7 +32,7 @@ describe("./test register", () => {
         scope: "s", name: "e", sessionRef: "x", dimensions: [], granularities: [],
       }),
     ).toBe("tracked");
-    expect(await t.query(components.analytics.queries.metric, { scope: "s", name: "e" })).toBe(1);
+    expect((await t.query(components.analytics.queries.metric, { scope: "s", name: "e" })).count).toBe(1);
     const notes = await t.run(async (ctx) => ctx.db.query("notes").collect());
     expect(notes.map((n) => n.text)).toEqual(["host data"]);
   });
@@ -44,8 +44,8 @@ describe("./test register", () => {
     await t.mutation(components.second.mutations.track, {
       scope: "s", name: "e", dimensions: [], granularities: [],
     });
-    expect(await t.query(components.second.queries.metric, { scope: "s", name: "e" })).toBe(1);
-    expect(await t.query(components.analytics.queries.metric, { scope: "s", name: "e" })).toBe(0);
+    expect((await t.query(components.second.queries.metric, { scope: "s", name: "e" })).count).toBe(1);
+    expect((await t.query(components.analytics.queries.metric, { scope: "s", name: "e" })).count).toBe(0);
     expect(Object.keys(analyticsTest.schema.tables).sort()).toEqual(
       ["config", "events", "rollups", "scopes", "sessions", "subjects"],
     );

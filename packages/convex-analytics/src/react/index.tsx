@@ -24,12 +24,23 @@ import type {
   Range,
   Where,
   Granularity,
+  MetricResult,
   TopRow,
+  TopResult,
   TimeseriesPoint,
   UniquesView,
 } from "../client/types.js";
 
-export type { Range, Where, Granularity, TopRow, TimeseriesPoint, UniquesView };
+export type {
+  Range,
+  Where,
+  Granularity,
+  MetricResult,
+  TopRow,
+  TopResult,
+  TimeseriesPoint,
+  UniquesView,
+};
 
 /** A host-re-exported public analytics query ref returning `R`. */
 type QueryRef<R> = FunctionReference<"query", "public", DefaultFunctionArgs, R>;
@@ -74,12 +85,12 @@ export interface UniquesArgs {
  * @param args - The query args (`{ name, scope?, range?, where? }`), or
  *   `"skip"` to defer until ready. The host ref's own validator is the
  *   contract; {@link MetricArgs} documents the expected shape.
- * @returns The count, or `undefined` while loading.
+ * @returns `{ count, truncated }`, or `undefined` while loading.
  */
-export function useMetric<Ref extends QueryRef<number>>(
+export function useMetric<Ref extends QueryRef<MetricResult>>(
   ref: Ref,
   ...args: OptionalRestArgsOrSkip<Ref>
-): number | undefined {
+): MetricResult | undefined {
   return useQuery(ref, ...args);
 }
 
@@ -88,12 +99,12 @@ export function useMetric<Ref extends QueryRef<number>>(
  *
  * @param ref - The host's re-exported `top` query reference.
  * @param args - `{ name, dimension, scope?, range?, limit? }`, or `"skip"`.
- * @returns The rows, or `undefined` while loading.
+ * @returns `{ rows, truncated }`, or `undefined` while loading.
  */
-export function useTop<Ref extends QueryRef<TopRow[]>>(
+export function useTop<Ref extends QueryRef<TopResult>>(
   ref: Ref,
   ...args: OptionalRestArgsOrSkip<Ref>
-): TopRow[] | undefined {
+): TopResult | undefined {
   return useQuery(ref, ...args);
 }
 

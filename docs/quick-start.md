@@ -58,8 +58,8 @@ export const summary = query({
     daily: v.array(v.object({ bucket: v.number(), count: v.number() })),
   }),
   handler: async (ctx, { from, to }) => ({
-    total: await analytics.metric(ctx, "signup"),
-    byPlan: await analytics.top(ctx, "signup", "plan"),
+    total: (await analytics.metric(ctx, "signup")).count,
+    byPlan: (await analytics.top(ctx, "signup", "plan")).rows,
     daily: await analytics.timeseries(ctx, "signup", { granularity: "day", range: { from, to } }),
   }),
 });

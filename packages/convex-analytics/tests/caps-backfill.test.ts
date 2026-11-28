@@ -20,8 +20,8 @@ describe("documented backfill cap", () => {
     ).rejects.toThrow(
       "backfill requires at most 50000 retained events; existing rollups were preserved",
     );
-    expect(await t.query(api.queries.top, { scope: "s", name: "big", dimension: "plan" }))
+    expect((await t.query(api.queries.top, { scope: "s", name: "big", dimension: "plan" })).rows)
       .toEqual([{ value: "pro", count: 1 }]);
-    expect(await t.query(api.queries.metric, { scope: "s", name: "big", range: {} })).toBe(1);
+    expect((await t.query(api.queries.metric, { scope: "s", name: "big", range: {} })).count).toBe(1);
   }, 300000);
 });

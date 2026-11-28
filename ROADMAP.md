@@ -11,7 +11,7 @@
 > fixed-index dimensions) was a vertical wearing a horizontal name. The rebuild is a **generic core**
 > made agnostic by **4 seams** — free-string `name`, opaque `subjectRef`/`sessionRef`, a
 > host-supplied props validator (`AnalyticsClient<TProps>`), and host-declared rollup dimensions —
-> built on `@convex-dev/aggregate` + `@convex-dev/sharded-counter`. Convex serves
+> built on a `rollups` table + `@convex-dev/sharded-counter` + `@convex-dev/rate-limiter`. Convex serves
 > **predefined-dimension rollups reactively**; ad-hoc / retroactive funnels, retention, and uniques
 > over arbitrary dimensions are the **ClickHouse export hatch's** job, not Convex's. Web is one
 > opt-in preset layered on the core. Full design: [`docs/REBUILD.md`](docs/REBUILD.md).
@@ -21,7 +21,7 @@
 **Goal:** Rebuild the web-locked 0.1.0 into the domain-neutral, maximally-configurable core — any
 event, any dimension, zero `v.any()`, zero-config for any domain.
 **Exit criteria:** the core ingests any event via the 4 seams with host-supplied validators and
-host-declared dimensions/measures, rolls up reactively on `@convex-dev/aggregate` + `sharded-counter`
+host-declared dimensions/measures, rolls up reactively on a `rollups` table + `sharded-counter`
 across minute/hour/day buckets, TTL-prunes raw events, and carries **no** hardcoded web fields or
 `v.any()` anywhere; writes stay **bounded** (no unbounded per-event fan-out), reads are
 **index-backed** (no table scans), and serving rollups are **rebuildable from raw** via `backfill`.

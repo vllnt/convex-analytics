@@ -116,18 +116,18 @@ describe("rows stored earlier with values over 512 characters", () => {
 
   it("metric reads them", async () => {
     const t = await legacy();
-    expect(await t.query(api.queries.metric, { scope: "s", name: NAME, range })).toBe(1);
+    expect((await t.query(api.queries.metric, { scope: "s", name: NAME, range })).count).toBe(1);
   });
 
   it("metric with a where filter reads them", async () => {
     const t = await legacy();
     const where = { dim: "plan", val: "pro" };
-    expect(await t.query(api.queries.metric, { scope: "s", name: NAME, range, where })).toBe(1);
+    expect((await t.query(api.queries.metric, { scope: "s", name: NAME, range, where })).count).toBe(1);
   });
 
   it("top reads them", async () => {
     const t = await legacy();
-    expect(await t.query(api.queries.top, { scope: "s", name: NAME, dimension: "plan", range })).toEqual([
+    expect((await t.query(api.queries.top, { scope: "s", name: NAME, dimension: "plan", range })).rows).toEqual([
       { value: "pro", count: 1 },
     ]);
   });
@@ -147,13 +147,13 @@ describe("rows stored earlier with values over 512 characters", () => {
 
   it("funnel reads them", async () => {
     const t = await legacy();
-    const steps = await t.query(api.queries.funnel, { scope: "s", steps: [NAME, NEXT], range });
+    const steps = (await t.query(api.queries.funnel, { scope: "s", steps: [NAME, NEXT], range })).steps;
     expect(steps.map((s) => [s.name, s.count])).toEqual([[NAME, 1], [NEXT, 1]]);
   });
 
   it("retention reads them", async () => {
     const t = await legacy();
-    const cohorts = await t.query(api.queries.retention, { scope: "s", cohortRange: range, periods: 1 });
+    const cohorts = (await t.query(api.queries.retention, { scope: "s", cohortRange: range, periods: 1 })).cohorts;
     expect(cohorts.map((c) => c.size)).toEqual([1]);
   });
 

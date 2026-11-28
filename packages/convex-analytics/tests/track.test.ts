@@ -23,16 +23,16 @@ describe("track — rollup-on-write", () => {
     });
     expect(result).toBe("tracked");
 
-    expect(await t.query(api.queries.metric, { scope: "default", name: "signup" })).toBe(1);
+    expect((await t.query(api.queries.metric, { scope: "default", name: "signup" })).count).toBe(1);
     expect(
-      await t.query(api.queries.metric, {
+      (await t.query(api.queries.metric, {
         scope: "default",
         name: "signup",
         where: { dim: "plan", val: "pro" },
-      }),
+      })).count,
     ).toBe(1);
     expect(
-      await t.query(api.queries.top, { scope: "default", name: "signup", dimension: "source" }),
+      (await t.query(api.queries.top, { scope: "default", name: "signup", dimension: "source" })).rows,
     ).toEqual([{ value: "ad", count: 1 }]);
 
     const hourly = await t.query(api.queries.timeseries, {
@@ -118,7 +118,7 @@ describe("track — rollup-on-write", () => {
       dimensions: [], granularities: ["day"],
     });
     expect(r).toBe("dropped");
-    expect(await t.query(api.queries.metric, { scope: "s", name: "e" })).toBe(0);
+    expect((await t.query(api.queries.metric, { scope: "s", name: "e" })).count).toBe(0);
   });
 
   it("keeps the event when the sampler rolls below the rate", async () => {
@@ -143,7 +143,7 @@ describe("track — rollup-on-write", () => {
       dimensions: [], granularities: ["day"],
     });
     expect(second).toBe("duplicate");
-    expect(await t.query(api.queries.metric, { scope: "s", name: "e" })).toBe(1);
+    expect((await t.query(api.queries.metric, { scope: "s", name: "e" })).count).toBe(1);
   });
 
   it("skips a declared dimension absent from props", async () => {
@@ -153,10 +153,10 @@ describe("track — rollup-on-write", () => {
       dimensions: ["plan", "missing"], granularities: ["day"],
     });
     expect(
-      await t.query(api.queries.top, { scope: "s", name: "e", dimension: "missing" }),
+      (await t.query(api.queries.top, { scope: "s", name: "e", dimension: "missing" })).rows,
     ).toEqual([]);
     expect(
-      await t.query(api.queries.top, { scope: "s", name: "e", dimension: "plan" }),
+      (await t.query(api.queries.top, { scope: "s", name: "e", dimension: "plan" })).rows,
     ).toEqual([{ value: "pro", count: 1 }]);
   });
 
@@ -221,7 +221,7 @@ describe("track — rollup-on-write", () => {
       for (let i = 0; i < 11; i++) results.push(await send("a"));
       expect(results).toEqual([...Array<string>(10).fill("tracked"), "dropped"]);
       expect(await send("b")).toBe("tracked");
-      expect(await t.query(api.queries.metric, { scope: "a", name: "e" })).toBe(10);
+      expect((await t.query(api.queries.metric, { scope: "a", name: "e" })).count).toBe(10);
     } finally {
       vi.useRealTimers();
     }
@@ -256,11 +256,11 @@ describe("track — rollup-on-write", () => {
       scope: "s", name: "e", props: { ok: true, n: 5, missing: null }, ts: DAY,
       dimensions: ["ok", "n", "missing"], granularities: ["day"],
     });
-    expect(await t.query(api.queries.top, { scope: "s", name: "e", dimension: "ok" }))
+    expect((await t.query(api.queries.top, { scope: "s", name: "e", dimension: "ok" })).rows)
       .toEqual([{ value: "true", count: 1 }]);
-    expect(await t.query(api.queries.top, { scope: "s", name: "e", dimension: "n" }))
+    expect((await t.query(api.queries.top, { scope: "s", name: "e", dimension: "n" })).rows)
       .toEqual([{ value: "5", count: 1 }]);
-    expect(await t.query(api.queries.top, { scope: "s", name: "e", dimension: "missing" }))
+    expect((await t.query(api.queries.top, { scope: "s", name: "e", dimension: "missing" })).rows)
       .toEqual([{ value: "null", count: 1 }]);
   });
 });

@@ -19,8 +19,8 @@ describe("repeated dimensions and granularities count once", () => {
       scope: "s", name: "e", props: { plan: "pro" }, ts: D(1),
       dimensions: ["plan", "plan"], granularities: ["day", "day", "hour", "hour"],
     });
-    expect(await t.query(api.queries.metric, { scope: "s", name: "e", range: {} })).toBe(1);
-    expect(await t.query(api.queries.top, { scope: "s", name: "e", dimension: "plan" }))
+    expect((await t.query(api.queries.metric, { scope: "s", name: "e", range: {} })).count).toBe(1);
+    expect((await t.query(api.queries.top, { scope: "s", name: "e", dimension: "plan" })).rows)
       .toEqual([{ value: "pro", count: 1 }]);
     expect(
       await t.query(api.queries.timeseries, {
@@ -39,8 +39,8 @@ describe("repeated dimensions and granularities count once", () => {
       scope: "s", name: "e", dimensions: ["plan", "plan"], granularities: ["day", "day"],
     });
     expect(res).toEqual({ events: 1, rows: 2 });
-    expect(await t.query(api.queries.metric, { scope: "s", name: "e", range: {} })).toBe(1);
-    expect(await t.query(api.queries.top, { scope: "s", name: "e", dimension: "plan" }))
+    expect((await t.query(api.queries.metric, { scope: "s", name: "e", range: {} })).count).toBe(1);
+    expect((await t.query(api.queries.top, { scope: "s", name: "e", dimension: "plan" })).rows)
       .toEqual([{ value: "pro", count: 1 }]);
   });
 });
@@ -181,7 +181,7 @@ describe("reads and backfill reject empty strings", () => {
       }),
       "EMPTY_STRING",
     );
-    expect(await t.query(api.queries.top, { scope: "s", name: "e", dimension: "plan" }))
+    expect((await t.query(api.queries.top, { scope: "s", name: "e", dimension: "plan" })).rows)
       .toEqual([{ value: "pro", count: 1 }]);
   });
 });

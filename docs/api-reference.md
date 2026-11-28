@@ -68,7 +68,10 @@ row; an `apiKeys` row stored for it before 0.2.0 passes the key check, and then 
 | `dim`, `val` | No       | Filter to one dimension value. Ignored unless both are set. |
 | `scope`      | No       | Partition.                                              |
 
-**Response**: `{ "name": "...", "count": N }`.
+**Response**: `{ "name": "...", "count": N, "truncated": false }`. With `from`, `to` or a
+`dim`/`val` filter the count sums at most 10,000 `day` rollup rows, oldest first, and
+`truncated` is `true` when more match; without them it is the lifetime counter and `truncated`
+is always `false`.
 
 ## GET /top
 
@@ -80,7 +83,9 @@ row; an `apiKeys` row stored for it before 0.2.0 passes the key check, and then 
 | `limit`      | No       | Max rows (default 20, max 100). |
 | `scope`      | No       | Partition.                      |
 
-**Response**: `[{ "value": "...", "count": N }, ...]`.
+**Response**: `{ "rows": [{ "value": "...", "count": N }, ...], "truncated": false }`. Reads
+at most 10,000 rollup rows; `truncated` is `true` when more match. Before 0.2.0 the body was
+the bare `rows` array.
 
 ## GET /timeseries
 

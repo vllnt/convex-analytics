@@ -77,7 +77,7 @@ const ENTRY_IMPORTS = {
 const TYPE_CHECK_ONLY = new Set([
   // Points at TypeScript source (src/test.ts) for convex-test under Vite.
   "./test",
-  // @convex-dev/batch-worker 0.3.3 (under @convex-dev/aggregate) imports "./logging" without
+  // @convex-dev/batch-worker 0.3.5 (under @convex-dev/rate-limiter) imports "./logging" without
   // an extension: Convex's bundler resolves it, plain Node ESM does not.
   "./convex.config",
   "./convex.config.js",

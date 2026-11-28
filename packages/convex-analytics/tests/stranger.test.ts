@@ -56,7 +56,7 @@ describe("stranger test — a game backend (anthm-fr-shaped)", () => {
     expect(dist.sum).toBe(8);
 
     // The daily puzzle is a host dimension value — never a component-owned id.
-    const byPuzzle = await t.run(async (ctx) => game.top(ctx, "round_played", "puzzleId"));
+    const byPuzzle = await t.run(async (ctx) => (await game.top(ctx, "round_played", "puzzleId")).rows);
     expect(byPuzzle).toEqual([{ value: "2026-06-15", count: 3 }]);
 
     // Minute-resolution live window.
@@ -80,7 +80,7 @@ describe("stranger test — a game backend (anthm-fr-shaped)", () => {
     );
     expect(first).toBe("tracked");
     expect(retry).toBe("duplicate");
-    expect(await t.run(async (ctx) => game.metric(ctx, "solved"))).toBe(1);
+    expect(await t.run(async (ctx) => (await game.metric(ctx, "solved")).count)).toBe(1);
   });
 });
 
@@ -108,9 +108,9 @@ describe("stranger test — a SaaS backend (vllnt-shaped)", () => {
       });
     });
 
-    expect(await t.run(async (ctx) => saas.metric(ctx, "signup"))).toBe(2);
+    expect(await t.run(async (ctx) => (await saas.metric(ctx, "signup")).count)).toBe(2);
 
-    const byPlan = await t.run(async (ctx) => saas.top(ctx, "signup", "plan"));
+    const byPlan = await t.run(async (ctx) => (await saas.top(ctx, "signup", "plan")).rows);
     expect(byPlan).toHaveLength(2);
     expect(byPlan.map((r) => r.value).sort()).toEqual(["free", "pro"]);
 
@@ -136,9 +136,9 @@ describe("stranger test — scope isolation across domains", () => {
       await saas.track(ctx, "signup", { subjectRef: "acct1", ts: D(1) });
     });
 
-    expect(await t.run(async (ctx) => game.metric(ctx, "round_played"))).toBe(1);
-    expect(await t.run(async (ctx) => game.metric(ctx, "signup"))).toBe(0);
-    expect(await t.run(async (ctx) => saas.metric(ctx, "signup"))).toBe(1);
-    expect(await t.run(async (ctx) => saas.metric(ctx, "round_played"))).toBe(0);
+    expect(await t.run(async (ctx) => (await game.metric(ctx, "round_played")).count)).toBe(1);
+    expect(await t.run(async (ctx) => (await game.metric(ctx, "signup")).count)).toBe(0);
+    expect(await t.run(async (ctx) => (await saas.metric(ctx, "signup")).count)).toBe(1);
+    expect(await t.run(async (ctx) => (await saas.metric(ctx, "round_played")).count)).toBe(0);
   });
 });

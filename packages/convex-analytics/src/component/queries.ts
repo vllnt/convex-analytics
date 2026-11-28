@@ -8,11 +8,12 @@ import {
   rangeValidator,
   whereValidator,
   granularityValidator,
-  topRow,
+  metricView,
+  topView,
   timeseriesPoint,
   uniquesView,
-  funnelStep,
-  retentionCohort,
+  funnelView,
+  retentionView,
   eventPage,
   distributionView,
   assertCount,
@@ -29,33 +30,44 @@ const counter = new ShardedCounter(components.shardedCounter as never, {
 
 const TOTAL = "";
 
+/** Most rollup rows one `metric` (rollup path) or `top` call reads. */
+const ROLLUP_READ_CAP = 10000;
+/** Most events one `funnel` call reads per step. */
+const FUNNEL_STEP_CAP = 10000;
+/** Most subjects one `retention` call reads. */
+const RETENTION_SUBJECT_CAP = 10000;
+/** Most events one `distribution` call reads. */
+const DISTRIBUTION_EVENT_CAP = 50000;
+/** Largest `list` page; a larger `numItems` is clamped to it. */
+const LIST_PAGE_CAP = 1000;
+
 /**
- * Rollup rows for `(scope, name, granularity)` with `bucket` inside the range, read through
- * the index so only buckets in range are loaded. Bounds are inclusive and bucket-aligned.
+ * Take at most `cap` rows of `query`, in its index order. Reads `cap + 1` so `truncated` is
+ * `true` only when more rows exist, not when exactly `cap` rows match.
  */
-async function rollupsInRange(
-  ctx: QueryCtx,
-  scope: string,
-  name: string,
-  granularity: Granularity,
-  range: { from?: number; to?: number } | undefined,
-): Promise<Doc<"rollups">[]> {
-  const lo = range?.from === undefined ? -Infinity : bucketStart(range.from, granularity);
-  const hi = range?.to === undefined ? Infinity : bucketStart(range.to, granularity);
-  return await ctx.db
-    .query("rollups")
-    .withIndex("by_scope_name_gran_bucket_dim", (q) =>
-      q
-        .eq("scope", scope)
-        .eq("name", name)
-        .eq("granularity", granularity)
-        .gte("bucket", lo)
-        .lte("bucket", hi),
-    )
-    .collect();
+async function takeCapped<T extends object>(
+  query: { take(n: number): Promise<T[]> },
+  cap: number,
+): Promise<{ rows: T[]; truncated: boolean }> {
+  const rows = await query.take(cap + 1);
+  return rows.length > cap
+    ? { rows: rows.slice(0, cap), truncated: true }
+    : { rows, truncated: false };
 }
 
-async function seriesInRange(
+/** Inclusive, bucket-aligned index bounds for an optional range. */
+function bucketBounds(
+  range: { from?: number; to?: number } | undefined,
+  granularity: Granularity,
+): { lo: number; hi: number } {
+  return {
+    lo: range?.from === undefined ? -Infinity : bucketStart(range.from, granularity),
+    hi: range?.to === undefined ? Infinity : bucketStart(range.to, granularity),
+  };
+}
+
+/** Rollup rows of one `(dim, val)` series with `bucket` inside the range, oldest bucket first. */
+function seriesInRange(
   ctx: QueryCtx,
   scope: string,
   name: string,
@@ -63,10 +75,9 @@ async function seriesInRange(
   dim: string,
   val: string,
   range: { from?: number; to?: number } | undefined,
-): Promise<Doc<"rollups">[]> {
-  const lo = range?.from === undefined ? -Infinity : bucketStart(range.from, granularity);
-  const hi = range?.to === undefined ? Infinity : bucketStart(range.to, granularity);
-  return await ctx.db
+) {
+  const { lo, hi } = bucketBounds(range, granularity);
+  return ctx.db
     .query("rollups")
     .withIndex("by_scope_name_gran_dim_val_bucket", (q) =>
       q
@@ -77,11 +88,44 @@ async function seriesInRange(
         .eq("val", val)
         .gte("bucket", lo)
         .lte("bucket", hi),
-    )
-    .collect();
+    );
 }
 
-/** Total event count over a range, optionally filtered by one dimension value. */
+/**
+ * Rollup rows `top` reads. Without range bounds it reads only `dimension`'s rows; with a bound it
+ * reads every dimension's rows of the buckets in range (oldest first) and `top` skips the others.
+ */
+function topRows(
+  ctx: QueryCtx,
+  scope: string,
+  name: string,
+  dimension: string,
+  range: { from?: number; to?: number } | undefined,
+) {
+  if (range?.from === undefined && range?.to === undefined) {
+    return ctx.db
+      .query("rollups")
+      .withIndex("by_scope_name_gran_dim_val_bucket", (q) =>
+        q.eq("scope", scope).eq("name", name).eq("granularity", "day").eq("dim", dimension),
+      );
+  }
+  const { lo, hi } = bucketBounds(range, "day");
+  return ctx.db
+    .query("rollups")
+    .withIndex("by_scope_name_gran_bucket_dim", (q) =>
+      q
+        .eq("scope", scope)
+        .eq("name", name)
+        .eq("granularity", "day")
+        .gte("bucket", lo)
+        .lte("bucket", hi),
+    );
+}
+
+/**
+ * Total event count over a range, optionally filtered by one dimension value. The rollup path
+ * sums at most `ROLLUP_READ_CAP` `day` rows, oldest first, and sets `truncated` when more match.
+ */
 export const metric = query({
   args: {
     scope: v.string(),
@@ -89,7 +133,7 @@ export const metric = query({
     range: v.optional(rangeValidator),
     where: v.optional(whereValidator),
   },
-  returns: v.number(),
+  returns: metricView,
   handler: async (ctx, args) => {
     assertNonEmpty("scope", args.scope);
     assertNonEmpty("name", args.name);
@@ -99,15 +143,21 @@ export const metric = query({
     const val = args.where ? valKey(args.where.val) : TOTAL;
 
     if (!args.range && !args.where) {
-      return await counter.count(ctx, tupleKey(args.scope, args.name));
+      return { count: await counter.count(ctx, tupleKey(args.scope, args.name)), truncated: false };
     }
 
-    const rollups = await seriesInRange(ctx, args.scope, args.name, "day", dim, val, args.range);
-    return rollups.reduce((total, r) => total + r.count, 0);
+    const { rows, truncated } = await takeCapped(
+      seriesInRange(ctx, args.scope, args.name, "day", dim, val, args.range),
+      ROLLUP_READ_CAP,
+    );
+    return { count: rows.reduce((total, r) => total + r.count, 0), truncated };
   },
 });
 
-/** Top values of a dimension (breakdown), ranked by count. */
+/**
+ * Top values of a dimension (breakdown), ranked by count, from at most `ROLLUP_READ_CAP` `day`
+ * rollup rows; `truncated` is set when more rows match.
+ */
 export const top = query({
   args: {
     scope: v.string(),
@@ -116,7 +166,7 @@ export const top = query({
     range: v.optional(rangeValidator),
     limit: v.optional(v.number()),
   },
-  returns: v.array(topRow),
+  returns: topView,
   handler: async (ctx, args) => {
     assertNonEmpty("scope", args.scope);
     assertNonEmpty("name", args.name);
@@ -124,18 +174,22 @@ export const top = query({
     assertRange(args.range);
     assertCount("limit", args.limit);
     const limit = Math.min(args.limit ?? 20, 100);
-    const rollups = await rollupsInRange(ctx, args.scope, args.name, "day", args.range);
+    const { rows, truncated } = await takeCapped(
+      topRows(ctx, args.scope, args.name, args.dimension, args.range),
+      ROLLUP_READ_CAP,
+    );
 
     const counts = new Map<string, number>();
-    for (const r of rollups) {
+    for (const r of rows) {
       if (r.dim !== args.dimension) continue;
       counts.set(r.val, (counts.get(r.val) ?? 0) + r.count);
     }
 
-    return [...counts.entries()]
+    const ranked = [...counts.entries()]
       .map(([value, count]) => ({ value, count }))
       .sort((a, b) => b.count - a.count)
       .slice(0, limit);
+    return { rows: ranked, truncated };
   },
 });
 
@@ -158,7 +212,8 @@ export const timeseries = query({
     const dim = args.where ? args.where.dim : TOTAL;
     const val = args.where ? valKey(args.where.val) : TOTAL;
 
-    const rollups = await seriesInRange(ctx, args.scope, args.name, gran, dim, val, args.range);
+    const rollups = await seriesInRange(ctx, args.scope, args.name, gran, dim, val, args.range)
+      .collect();
     return rollups.map((r) => ({ bucket: r.bucket, count: r.count }));
   },
 });
@@ -215,14 +270,17 @@ export const uniques = query({
   },
 });
 
-/** Ordered step conversion over raw events, keyed by subjectRef. */
+/**
+ * Ordered step conversion over raw events, keyed by subjectRef. Reads at most `FUNNEL_STEP_CAP`
+ * events per step, oldest first; `truncated` is set when any step has more.
+ */
 export const funnel = query({
   args: {
     scope: v.string(),
     steps: v.array(v.string()),
     range: rangeValidator,
   },
-  returns: v.array(funnelStep),
+  returns: funnelView,
   handler: async (ctx, args) => {
     if (args.steps.length < 2) {
       throw new Error("Funnel requires at least 2 steps");
@@ -236,26 +294,28 @@ export const funnel = query({
 
     const stepSubjects = await Promise.all(
       args.steps.map(async (step) => {
-        const events = await ctx.db
-          .query("events")
-          .withIndex("by_scope_name_ts", (q) =>
-            q.eq("scope", args.scope).eq("name", step).gte("ts", from).lte("ts", to),
-          )
-          .take(10000);
+        const { rows, truncated } = await takeCapped(
+          ctx.db
+            .query("events")
+            .withIndex("by_scope_name_ts", (q) =>
+              q.eq("scope", args.scope).eq("name", step).gte("ts", from).lte("ts", to),
+            ),
+          FUNNEL_STEP_CAP,
+        );
         const timestamps = new Map<string, number[]>();
-        for (const event of events) {
+        for (const event of rows) {
           if (event.subjectRef === undefined) continue;
           const subjectTimestamps = timestamps.get(event.subjectRef) ?? [];
           subjectTimestamps.push(event.ts);
           timestamps.set(event.subjectRef, subjectTimestamps);
         }
-        return timestamps;
+        return { timestamps, truncated };
       }),
     );
 
     const results: Array<{ name: string; count: number; rate: number }> = [];
     let qualifiedAt = new Map(
-      [...stepSubjects[0]!.entries()].map(([subject, timestamps]) => [
+      [...stepSubjects[0]!.timestamps.entries()].map(([subject, timestamps]) => [
         subject,
         timestamps[0]!,
       ]),
@@ -264,7 +324,7 @@ export const funnel = query({
     results.push({ name: args.steps[0]!, count: firstCount, rate: 1 });
 
     for (let i = 1; i < args.steps.length; i++) {
-      const thisTimes = stepSubjects[i]!;
+      const thisTimes = stepSubjects[i]!.timestamps;
       const next = new Map<string, number>();
       for (const [subject, previousTs] of qualifiedAt) {
         const thisTs = thisTimes.get(subject)?.find((timestamp) => timestamp >= previousTs);
@@ -280,11 +340,14 @@ export const funnel = query({
       qualifiedAt = next;
     }
 
-    return results;
+    return { steps: results, truncated: stepSubjects.some((s) => s.truncated) };
   },
 });
 
-/** Cohort return rates by first-seen period. */
+/**
+ * Cohort return rates by first-seen period, from at most `RETENTION_SUBJECT_CAP` subjects (earliest
+ * first-seen first); `truncated` is set when more match.
+ */
 export const retention = query({
   args: {
     scope: v.string(),
@@ -292,7 +355,7 @@ export const retention = query({
     periods: v.number(),
     granularity: v.optional(granularityValidator),
   },
-  returns: v.array(retentionCohort),
+  returns: retentionView,
   handler: async (ctx, args) => {
     assertNonEmpty("scope", args.scope);
     assertRange(args.cohortRange);
@@ -304,12 +367,14 @@ export const retention = query({
     const from = args.cohortRange.from ?? to - args.periods * size;
     const periods = Math.min(args.periods, 30);
 
-    const subjects = await ctx.db
-      .query("subjects")
-      .withIndex("by_scope_firstSeen", (q) =>
-        q.eq("scope", args.scope).gte("firstSeen", from).lte("firstSeen", to),
-      )
-      .take(10000);
+    const { rows: subjects, truncated } = await takeCapped(
+      ctx.db
+        .query("subjects")
+        .withIndex("by_scope_firstSeen", (q) =>
+          q.eq("scope", args.scope).gte("firstSeen", from).lte("firstSeen", to),
+        ),
+      RETENTION_SUBJECT_CAP,
+    );
 
     const cohortMap = new Map<
       number,
@@ -322,7 +387,7 @@ export const retention = query({
       cohortMap.set(cohort, list);
     }
 
-    return [...cohortMap.entries()]
+    const cohorts = [...cohortMap.entries()]
       .sort((a, b) => a[0] - b[0])
       .map(([cohort, members]) => {
         const retained: number[] = [];
@@ -337,6 +402,7 @@ export const retention = query({
         }
         return { cohort, size: members.length, retained };
       });
+    return { cohorts, truncated };
   },
 });
 
@@ -345,8 +411,9 @@ export const retention = query({
  * an overflow bucket. A value `m` falls in the first bin whose `upper >= m`;
  * values above the last bound land in `overflow`. Non-numeric measure values are
  * ignored. `count`/`sum` give the population size and total (so mean = sum/count).
- * Index-backed (`by_scope_name_ts`) and bounded — computed from raw events, like
- * `funnel` (`retention` reads `subjects` first/last-seen rows instead).
+ * Index-backed (`by_scope_name_ts`) and bounded: reads at most `DISTRIBUTION_EVENT_CAP` events,
+ * oldest first, before applying `where`, and sets `truncated` when more match. Computed from raw
+ * events, like `funnel` (`retention` reads `subjects` first/last-seen rows instead).
  */
 export const distribution = query({
   args: {
@@ -378,12 +445,14 @@ export const distribution = query({
     const to = args.range?.to ?? now;
     const from = args.range?.from ?? 0;
 
-    const events = await ctx.db
-      .query("events")
-      .withIndex("by_scope_name_ts", (q) =>
-        q.eq("scope", args.scope).eq("name", args.name).gte("ts", from).lte("ts", to),
-      )
-      .take(50000);
+    const { rows: events, truncated } = await takeCapped(
+      ctx.db
+        .query("events")
+        .withIndex("by_scope_name_ts", (q) =>
+          q.eq("scope", args.scope).eq("name", args.name).gte("ts", from).lte("ts", to),
+        ),
+      DISTRIBUTION_EVENT_CAP,
+    );
 
     for (const e of events) {
       if (args.where) {
@@ -402,7 +471,7 @@ export const distribution = query({
       }
     }
 
-    return { bins, overflow, count, sum };
+    return { bins, overflow, count, sum, truncated };
   },
 });
 
@@ -422,7 +491,7 @@ function parseCursor(cursor: string | null): { ts: number; creationTime?: number
   return { ts: numbers[0]!, creationTime: numbers[1] };
 }
 
-/** Paginated raw events for an event name, newest first. */
+/** Paginated raw events for an event name, newest first; `numItems` is clamped to `LIST_PAGE_CAP`. */
 export const list = query({
   args: {
     scope: v.string(),
@@ -441,8 +510,9 @@ export const list = query({
     // `numItems + 1` events, so events sharing a `ts` are never skipped or repeated.
     assertNonEmpty("scope", args.scope);
     assertNonEmpty("name", args.name);
-    const { numItems, cursor } = args.paginationOpts;
-    assertCount("numItems", numItems);
+    const { cursor } = args.paginationOpts;
+    assertCount("numItems", args.paginationOpts.numItems);
+    const numItems = Math.min(args.paginationOpts.numItems, LIST_PAGE_CAP);
     const after = parseCursor(cursor);
     let rows: Doc<"events">[] = [];
     if (after?.creationTime !== undefined) {

@@ -46,8 +46,8 @@ passed per call from the client (no per-track config read).
 - **`subjects`** `{ scope, subjectRef, firstSeen, lastSeen, eventCount }` — for uniques/retention/lifecycle
   (no web fields).
 - **`config`** `{ scope, key, value }` — retention/sampling for crons (set via `configure`).
-- Child components kept: `@convex-dev/aggregate` (range counts), `@convex-dev/sharded-counter`
-  (O(1) totals), `@convex-dev/rate-limiter` (per-`sessionRef`, configurable).
+- Child components kept: `@convex-dev/sharded-counter` (O(1) totals), `@convex-dev/rate-limiter`
+  (per-`sessionRef`). `@convex-dev/aggregate` was dropped in 0.2.0: nothing read it.
 
 ## API verbs (generic; this is the "more use cases")
 

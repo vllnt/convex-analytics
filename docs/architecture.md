@@ -41,15 +41,21 @@ Reads come straight from the pre-aggregated `rollups` table (or the sharded coun
 unbounded total) — `metric`, `top`, and `timeseries` never scan raw events. `funnel`,
 `distribution`, and `list` read the `events` table; `retention` and `uniques` read `subjects`.
 
+Bounded reads: `metric` (rollup path) and `top` read at most 10,000 rollup rows, `funnel` at
+most 10,000 events per step, `retention` at most 10,000 subjects, and `distribution` at most
+50,000 events. Each reads one row past its cap, so it returns `truncated: true` only when more
+rows exist. `list` clamps `numItems` to 1,000. The lifetime counter path of `metric` reads a
+fixed number of shards and is never cut short. `timeseries` and `uniques` still collect every
+matching row.
+
 ## Child components
 
 | Component      | Package                       | Role                                               |
 | -------------- | ----------------------------- | -------------------------------------------------- |
-| aggregate      | `@convex-dev/aggregate`       | Mounted; not written or read. |
 | shardedCounter | `@convex-dev/sharded-counter` | O(1) total per `(scope, name)` (16 shards).        |
 | rateLimiter    | `@convex-dev/rate-limiter`    | Token bucket per `(scope, sessionRef)` (100/min, burst 10). |
 
-All three are mounted in `src/component/convex.config.ts` with `component.use(...)`.
+Both are mounted in `src/component/convex.config.ts` with `component.use(...)`.
 
 ## Crons
 

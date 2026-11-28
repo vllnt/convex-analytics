@@ -37,7 +37,7 @@ export const featureUses = query({
   args: { tenantId: v.string() },
   returns: v.number(),
   handler: async (ctx, { tenantId }) =>
-    await analytics.metric(ctx, "feature_used", { scope: tenantId }),
+    (await analytics.metric(ctx, "feature_used", { scope: tenantId })).count,
 });
 ```
 
