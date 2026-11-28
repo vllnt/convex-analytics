@@ -6,10 +6,15 @@
 fixed-shard counter; ranged/filtered metrics, top values, and time series scan matching rollup
 rows. They avoid raw-event scans but are not generally O(1).
 
+Every `track` of one `(scope, name)` updates the same total rollup row for each bucket, so write
+throughput per `(scope, name)` is limited by these shared rollup rows. Under a burst of parallel
+calls, some fail with an optimistic concurrency error and the event is not stored: retry failed
+calls or queue ingest.
+
 ```text
 track(ctx, name, opts)
   |
-  +- 1. Rate limit (when sessionRef set: per-session token bucket) -> "dropped" if over
+  +- 1. Rate limit (when sessionRef set: token bucket per (scope, sessionRef)) -> "dropped" if over
   |
   +- 2. Sampling (when sampleRate < 1) -> "dropped" for the sampled-out fraction
   |
@@ -22,8 +27,8 @@ track(ctx, name, opts)
   |
   +- 6. Upsert subject (when subjectRef set: firstSeen/lastSeen/eventCount)
   |
-  +- 7. Rollup-on-write: for each granularity bucket, increment the total row
-  |     and one row per host-declared dimension present in props
+  +- 7. Rollup-on-write: for each distinct granularity bucket, increment the total row
+  |     and one row per distinct host-declared dimension present in props
   |
   +- 8. Sharded counter increment (keyed by (scope, name))
   |
@@ -40,7 +45,7 @@ unbounded total) — `metric`, `top`, and `timeseries` never scan raw events. `f
 | -------------- | ----------------------------- | -------------------------------------------------- |
 | aggregate      | `@convex-dev/aggregate`       | Mounted; not written or read. |
 | shardedCounter | `@convex-dev/sharded-counter` | O(1) total per `(scope, name)` (16 shards).        |
-| rateLimiter    | `@convex-dev/rate-limiter`    | Per-`sessionRef` token bucket (100/min, burst 10). |
+| rateLimiter    | `@convex-dev/rate-limiter`    | Token bucket per `(scope, sessionRef)` (100/min, burst 10). |
 
 All three are mounted in `src/component/convex.config.ts` with `component.use(...)`.
 
@@ -48,14 +53,18 @@ All three are mounted in `src/component/convex.config.ts` with `component.use(..
 
 Both run inside the component, are idempotent, and visit every scope in the `scopes` table.
 
-| Cron            | Schedule | What it does                                                                                    |
-| --------------- | -------- | ----------------------------------------------------------------------------------------------- |
-| `prune`         | 24 hours | Deletes raw events older than `retentionDays` per scope; it never touches rollups. |
-| `closeSessions` | 30 min   | Sets `endTs` (to the last event time) on sessions idle past `sessionIdleMs`.     |
+The dashboard lists them by cron name; each calls an internal mutation in
+`internal_mutations.ts`.
+
+| Cron name                  | Function        | Schedule | What it does                                                                       |
+| -------------------------- | --------------- | -------- | ---------------------------------------------------------------------------------- |
+| `analytics:prune-events`   | `prune`         | 24 hours | Deletes raw events older than `retentionDays` per scope; it never touches rollups. |
+| `analytics:close-sessions` | `closeSessions` | 30 min   | Sets `endTs` (to the last event time) on sessions idle past `sessionIdleMs`.       |
 
 Each run handles at most 500 rows per scope and schedules itself again when it hit that cap; scopes
 are visited 100 at a time. `retentionDays` and `sessionIdleMs` come from the `config` table
-(written by `configure`), else 90 days and 30 minutes.
+(written by `configure`), else 90 days and 30 minutes; a stored value that is not a positive
+finite number is ignored and the default is used.
 
 `backfill` is a non-cron internal mutation that deletes and re-derives a `(scope, name)`'s
 rollups from the retained raw events, for example after changing dimensions. Rollups are kept

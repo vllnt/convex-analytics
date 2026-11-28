@@ -76,7 +76,7 @@ Per-subject lifecycle, for uniques and retention. Upserted on every event that c
 ## sessions
 
 Optional generic session aggregates. Created when an event carries a `sessionRef`; closed
-by the `closeSessions` cron after `sessionIdleMs`.
+by the `closeSessions` function (cron `analytics:close-sessions`) after `sessionIdleMs`.
 
 | Field        | Type    | Description                               |
 | ------------ | ------- | ----------------------------------------- |
@@ -98,7 +98,8 @@ by the `closeSessions` cron after `sessionIdleMs`.
 ## scopes
 
 Registry of every scope the component has seen. Written the first time a scope is seen by
-`track`, `configSet` or `configure`; the `prune` and `closeSessions` crons page through it to
+`track`, `configSet` or `configure`; the `prune` and `closeSessions` functions (crons
+`analytics:prune-events` and `analytics:close-sessions`) page through it to
 visit each scope.
 
 | Field   | Type   | Description |
@@ -135,4 +136,4 @@ component mutation `configSet` writes any key, including the REST `apiKeys` arra
 | -------------- | ----------------------------- | ---------------------------------------- |
 | aggregate      | `@convex-dev/aggregate`       | Mounted; not written or read. |
 | shardedCounter | `@convex-dev/sharded-counter` | O(1) total per `(scope, name)` (16 shards). |
-| rateLimiter    | `@convex-dev/rate-limiter`    | Per-`sessionRef` token bucket at ingest. |
+| rateLimiter    | `@convex-dev/rate-limiter`    | Token bucket per `(scope, sessionRef)` at ingest. |

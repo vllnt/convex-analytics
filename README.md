@@ -5,7 +5,7 @@ TypeScript Convex component for event analytics: track events, roll up counts on
 ## For coding agents
 
 Docs for the installed version are in `node_modules/@vllnt/convex-analytics/`: `docs/`, `llms.txt`, `CHANGELOG.md` and the TypeScript `src/`.
-Every signature is in [docs/client-sdk.md](docs/client-sdk.md); every error is in [Errors and fixes](#errors-and-fixes).
+Every signature is in [docs/client-sdk.md](docs/client-sdk.md), [docs/web-preset.md](docs/web-preset.md) (`./web`) and [docs/react.md](docs/react.md) (`./react`); every error is in [Errors and fixes](#errors-and-fixes).
 
 ## When to use
 
@@ -363,15 +363,15 @@ them as `400 { "error", "code" }`. Branch on `data.code`.
 
 | Error | Cause | Fix |
 | --- | --- | --- |
-| `EMPTY_STRING` | `scope`, `name`, `subjectRef`, `sessionRef`, `dedupeKey`, a `dimensions` entry, or a `configSet` `key` is `""` | Omit the optional field instead of passing `""` |
+| `EMPTY_STRING` | `scope`, `name`, `subjectRef`, `sessionRef`, `dedupeKey`, a `dimensions` entry, a `configSet` `key`, or a read's `dimension`, `where.dim`, `funnel` step or `distribution` `measure` is `""` (writes, reads and `backfill`) | Omit the optional field instead of passing `""`; pass a non-empty value otherwise |
 | `INVALID_TIMESTAMP` | `ts`, `range.from` or `range.to` is `NaN` or infinite (REST: a blank or non-numeric `from` / `to`) | Pass epoch milliseconds as finite numbers |
 | `INVALID_SAMPLE_RATE` | `sampleRate` is not a number from 0 to 1 | Use a value in `[0, 1]` |
 | `INVALID_PROP_KEY` | A `props` key is not printable ASCII, is over 1024 characters, or starts with `$` (checked by `POST /track`; Convex rejects such keys first on function calls) | Rename the key |
 | `INVALID_PROP_VALUE` | A `props` value is `NaN`, infinite, an object or an array | Send flat scalar values only |
 | `INVALID_COUNT` | `limit`, `periods` or `numItems` is not a positive integer | Pass an integer of 1 or more |
-| `INVALID_CURSOR` | A `list` cursor was not returned by `list` | Pass `null` or the previous `continueCursor` |
+| `INVALID_CURSOR` | A `list` cursor is `""`, blank, or not in the form `list` returns | Pass `null` or the previous `continueCursor` |
 | `INVALID_BUCKETS` | A `distribution` bucket bound is `NaN` or infinite | Pass finite numbers |
-| `INVALID_CONFIG` | `retentionDays` or `sessionIdleMs` passed to `configure` is not a positive finite number | Pass a number above 0 |
+| `INVALID_CONFIG` | `retentionDays` or `sessionIdleMs` passed to `configure` or `configSet` is not a positive finite number, or a `configSet` `sampleRate` is not a number from 0 to 1 | Pass a number above 0 (`sampleRate`: from 0 to 1) |
 | `Funnel requires at least 2 steps` | `funnel` got fewer than 2 steps (a plain `Error`, not a `ConvexError`) | Pass 2 or more event names |
 | `backfill requires at most 50000 retained events; existing rollups were preserved` | `backfill` found more than 50,000 raw events for the name (plain `Error`) | Wait for `prune` to remove old events or lower `retentionDays`, then retry |
 | Convex argument validation error | An argument does not match the function validator, for example a nested `props` value or an unknown granularity | Match the types in [docs/client-sdk.md](docs/client-sdk.md) |
@@ -395,6 +395,9 @@ them as `400 { "error", "code" }`. Branch on `data.code`.
   does not replace one. Questions on props not listed in `dimensions` (unless you `backfill`
   while the raw events are retained), or on raw events older than `retentionDays`, need an
   export of the raw events (for example by paging `list`) to your own store.
+- Write throughput per `(scope, name)` is limited by the shared rollup rows every `track` of that
+  name updates. Under a burst of parallel calls, some fail with an optimistic concurrency error
+  and the event is not stored: retry failed calls or queue ingest.
 - `track` returns `"dropped"` (no error) when sampled out, or when a `sessionRef` exceeds its
   rate limit: a token bucket per `(scope, sessionRef)` refilling 100 events per minute with
   capacity 10. The limit is fixed. Events without `sessionRef` skip the limiter.
@@ -428,16 +431,21 @@ them as `400 { "error", "code" }`. Branch on `data.code`.
   `range.to` is not counted. Default range: the 30 days before `range.to`.
 - `distribution` reads at most 50,000 events, oldest first, then applies `where`; non-numeric
   measure values are ignored. Default `range.from` is 0.
-- `list` has no page-size cap (`numItems` is read as given); events that share the exact `ts`
-  at a page boundary can be skipped.
+- `list` has no page-size cap (`numItems` is read as given).
 - `retentionDays` (default 90) and `sessionIdleMs` (default 30 minutes) take effect only after
   `configure`; until then the crons use the defaults. `configure` also stores `sampleRate`,
-  but nothing reads it: `track` uses the client's `sampleRate`.
+  but nothing reads it: `track` uses the client's `sampleRate`. `configSet` accepts only values
+  `configure` accepts for these three keys, and the crons ignore a stored value that is not a
+  positive finite number.
 - `dedupeKey` matches only retained raw events: after `prune` deletes the first event, the same
   key tracks again.
-- `prune` runs every 24 hours and `closeSessions` every 30 minutes; each deletes or closes at
+- `prune` (cron `analytics:prune-events`) runs every 24 hours and `closeSessions` (cron
+  `analytics:close-sessions`) every 30 minutes; each deletes or closes at
   most 500 rows per run and reschedules itself, and they page through scopes 100 at a time.
 - `backfill` reads at most 50,001 events and throws if there are more than 50,000.
+- The `funnel`, `retention`, `distribution` and `backfill` caps are upper bounds: Convex's own
+  per-function limits on documents read and execution time can end the call earlier, so narrow
+  the range (or, for `backfill`, the retained events) when a call fails.
 - REST routes exist only when the component is mounted with `httpPrefix` (it must start with
   `/`). `GET /metric` ignores `dim` without `val` (and the reverse). `POST /track` ignores a
   `ts`, `subjectRef`, `sessionRef`, `dedupeKey` or `sampleRate` of the wrong type instead of
@@ -462,7 +470,7 @@ them as `400 { "error", "code" }`. Branch on `data.code`.
 - `react`: peer `>=18.0.0`, optional; only `@vllnt/convex-analytics/react` imports React. A
   transitive dependency (`@convex-dev/batch-worker` 0.3.3, via `@convex-dev/aggregate`) declares
   `react` as a required peer, so package managers may install it in a backend-only app.
-- Node: `engines` is `>=18`.
+- Node: `engines` is `>=20`, because `convex` 1.45.0 (the lowest supported peer) requires it.
 - ESM only; there is no CommonJS build.
 - The component's functions run in Convex's default runtime. `./web` helpers are plain
   host-side functions with no dependencies. `./react` hooks need a `ConvexProvider`.

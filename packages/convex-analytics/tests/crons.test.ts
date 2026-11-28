@@ -14,6 +14,19 @@ describe("cron registration", () => {
       "analytics:prune-events",
     ]);
   });
+
+  it("closes sessions every 30 minutes and prunes events every 24 hours", () => {
+    expect(crons.crons["analytics:close-sessions"]).toEqual({
+      name: "internal_mutations:closeSessions",
+      args: [{}],
+      schedule: { type: "interval", minutes: 30 },
+    });
+    expect(crons.crons["analytics:prune-events"]).toEqual({
+      name: "internal_mutations:prune",
+      args: [{}],
+      schedule: { type: "interval", hours: 24 },
+    });
+  });
 });
 
 describe("configure / configSet", () => {
@@ -69,6 +82,53 @@ describe("prune", () => {
     expect(page.page).toHaveLength(1);
     expect(page.page[0]!.ts).toBe(fresh);
     expect(await t.query(api.queries.metric, { scope: "s", name: "e" })).toBe(2);
+    // The day rollup rows survive too, not only the lifetime counter.
+    expect(await t.query(api.queries.metric, { scope: "s", name: "e", range: {} })).toBe(2);
+    const rollups = await t.run(async (ctx) =>
+      ctx.db
+        .query("rollups")
+        .withIndex("by_scope_name_gran_bucket_dim", (q) =>
+          q.eq("scope", "s").eq("name", "e").eq("granularity", "day"),
+        )
+        .collect(),
+    );
+    expect(rollups.map((r) => r.count)).toEqual([1, 1]);
+  });
+
+  it("lets a dedupeKey track again once its event is pruned", async () => {
+    const t = initConvexTest();
+    await t.mutation(api.mutations.configure, { scope: "s", retentionDays: 30 });
+    const args = {
+      scope: "s", name: "e", dedupeKey: "k", dimensions: [], granularities: [] as [],
+    };
+    expect(
+      await t.mutation(api.mutations.track, { ...args, ts: Date.now() - 60 * 86400000 }),
+    ).toBe("tracked");
+    expect(await t.mutation(api.mutations.track, args)).toBe("duplicate");
+    await t.mutation(internal.internal_mutations.prune, { scope: "s" });
+    expect(await t.mutation(api.mutations.track, args)).toBe("tracked");
+  });
+
+  it("deletes past a full page by rescheduling until no stale event is left", async () => {
+    vi.useFakeTimers();
+    try {
+      const t = initConvexTest();
+      const old = Date.now() - 200 * 86400000;
+      await t.run(async (ctx) => {
+        for (let seq = 0; seq < 501; seq++) {
+          await ctx.db.insert("events", { scope: "s", name: "e", props: {}, ts: old, seq });
+        }
+      });
+      expect((await t.mutation(internal.internal_mutations.prune, { scope: "s" })).deleted)
+        .toBe(500);
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      const left = await t.run(async (ctx) =>
+        ctx.db.query("events").withIndex("by_scope_ts", (q) => q.eq("scope", "s")).collect(),
+      );
+      expect(left).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("uses the default retention (90d) and discovers zero-config scopes", async () => {
@@ -118,9 +178,16 @@ describe("prune", () => {
             ctx.db.insert("scopes", { scope: `scope-${String(index).padStart(3, "0")}` }),
           ),
         );
+        // One stale event in the first page of scopes and one in the scope past it.
+        const old = Date.now() - 200 * 86400000;
+        for (const scope of ["scope-000", "scope-100"]) {
+          await ctx.db.insert("events", { scope, name: "e", props: {}, ts: old, seq: 0 });
+        }
       });
       await t.mutation(internal.internal_mutations.prune, {});
       await t.finishAllScheduledFunctions(vi.runAllTimers);
+      const left = await t.run(async (ctx) => ctx.db.query("events").collect());
+      expect(left).toEqual([]);
     } finally {
       vi.useRealTimers();
     }
@@ -128,7 +195,9 @@ describe("prune", () => {
 
   it("falls back to the default when retentionDays is non-numeric, deletes nothing when fresh", async () => {
     const t = initConvexTest();
-    await t.mutation(api.mutations.configSet, { scope: "s", key: "retentionDays", value: "nope" });
+    await t.run(async (ctx) => {
+      await ctx.db.insert("config", { scope: "s", key: "retentionDays", value: "nope" });
+    });
     await t.mutation(api.mutations.track, {
       scope: "s", name: "e", ts: Date.now(), dimensions: [], granularities: ["day"],
     });
@@ -193,15 +262,23 @@ describe("closeSessions", () => {
     vi.useFakeTimers();
     try {
       const t = initConvexTest();
+      const old = Date.now() - 60 * 60 * 1000;
       await t.run(async (ctx) => {
         await Promise.all(
           Array.from({ length: 101 }, (_, index) =>
             ctx.db.insert("scopes", { scope: `scope-${String(index).padStart(3, "0")}` }),
           ),
         );
+        for (const scope of ["scope-000", "scope-100"]) {
+          await ctx.db.insert("sessions", {
+            scope, sessionRef: "x", startTs: old, lastTs: old, eventCount: 1,
+          });
+        }
       });
       await t.mutation(internal.internal_mutations.closeSessions, {});
       await t.finishAllScheduledFunctions(vi.runAllTimers);
+      const sessions = await t.run(async (ctx) => ctx.db.query("sessions").collect());
+      expect(sessions.map((s) => s.endTs)).toEqual([old, old]);
     } finally {
       vi.useRealTimers();
     }
@@ -261,5 +338,25 @@ describe("backfill", () => {
     expect(again.events).toBe(2);
     expect(await t.query(api.queries.top, { scope: "s", name: "e", dimension: "plan" }))
       .toEqual([{ value: "pro", count: 2 }]);
+  });
+
+  it("leaves the lifetime counter alone and drops buckets whose raw events were pruned", async () => {
+    const t = initConvexTest();
+    await t.mutation(api.mutations.configure, { scope: "s", retentionDays: 30 });
+    const old = Date.now() - 60 * 86400000;
+    for (const ts of [old, Date.now() - 1000]) {
+      await t.mutation(api.mutations.track, {
+        scope: "s", name: "e", ts, dimensions: [], granularities: ["day"],
+      });
+    }
+    await t.mutation(internal.internal_mutations.prune, { scope: "s" });
+    await t.mutation(internal.internal_mutations.backfill, {
+      scope: "s", name: "e", dimensions: [], granularities: ["day"],
+    });
+    expect(await t.query(api.queries.metric, { scope: "s", name: "e" })).toBe(2);
+    expect(await t.query(api.queries.metric, { scope: "s", name: "e", range: {} })).toBe(1);
+    expect(
+      await t.query(api.queries.metric, { scope: "s", name: "e", range: { to: old } }),
+    ).toBe(0);
   });
 });

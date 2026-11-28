@@ -16,6 +16,7 @@ import {
   eventPage,
   distributionView,
   assertCount,
+  assertNonEmpty,
   assertRange,
   invalidInput,
 } from "./validators.js";
@@ -90,6 +91,9 @@ export const metric = query({
   },
   returns: v.number(),
   handler: async (ctx, args) => {
+    assertNonEmpty("scope", args.scope);
+    assertNonEmpty("name", args.name);
+    assertNonEmpty("where.dim", args.where?.dim);
     assertRange(args.range);
     const dim = args.where ? args.where.dim : TOTAL;
     const val = args.where ? valKey(args.where.val) : TOTAL;
@@ -114,6 +118,9 @@ export const top = query({
   },
   returns: v.array(topRow),
   handler: async (ctx, args) => {
+    assertNonEmpty("scope", args.scope);
+    assertNonEmpty("name", args.name);
+    assertNonEmpty("dimension", args.dimension);
     assertRange(args.range);
     assertCount("limit", args.limit);
     const limit = Math.min(args.limit ?? 20, 100);
@@ -143,6 +150,9 @@ export const timeseries = query({
   },
   returns: v.array(timeseriesPoint),
   handler: async (ctx, args) => {
+    assertNonEmpty("scope", args.scope);
+    assertNonEmpty("name", args.name);
+    assertNonEmpty("where.dim", args.where?.dim);
     assertRange(args.range);
     const gran: Granularity = args.granularity;
     const dim = args.where ? args.where.dim : TOTAL;
@@ -162,6 +172,7 @@ export const uniques = query({
   },
   returns: uniquesView,
   handler: async (ctx, args) => {
+    assertNonEmpty("scope", args.scope);
     assertRange(args.range);
     const now = Date.now();
     const to = args.range.to ?? now;
@@ -216,6 +227,8 @@ export const funnel = query({
     if (args.steps.length < 2) {
       throw new Error("Funnel requires at least 2 steps");
     }
+    assertNonEmpty("scope", args.scope);
+    for (const step of args.steps) assertNonEmpty("steps[]", step);
     assertRange(args.range);
     const now = Date.now();
     const to = args.range.to ?? now;
@@ -281,6 +294,7 @@ export const retention = query({
   },
   returns: v.array(retentionCohort),
   handler: async (ctx, args) => {
+    assertNonEmpty("scope", args.scope);
     assertRange(args.cohortRange);
     assertCount("periods", args.periods);
     const gran: Granularity = args.granularity ?? "day";
@@ -345,6 +359,10 @@ export const distribution = query({
   },
   returns: distributionView,
   handler: async (ctx, args) => {
+    assertNonEmpty("scope", args.scope);
+    assertNonEmpty("name", args.name);
+    assertNonEmpty("measure", args.measure);
+    assertNonEmpty("where.dim", args.where?.dim);
     assertRange(args.range);
     if (!args.buckets.every(Number.isFinite)) {
       throw invalidInput("INVALID_BUCKETS", "buckets must be finite numbers");
@@ -388,6 +406,22 @@ export const distribution = query({
   },
 });
 
+/**
+ * Parse a `list` cursor: `"<ts>:<_creationTime>"` of the last event returned, or the older
+ * `"<ts>"` form, which resumes strictly before `ts`. Each part must be the canonical string of a
+ * finite number, so `""`, blank and malformed cursors are rejected instead of restarting.
+ */
+function parseCursor(cursor: string | null): { ts: number; creationTime?: number } | null {
+  if (cursor === null) return null;
+  const parts = cursor.split(":");
+  const numbers = parts.map(Number);
+  const valid =
+    parts.length <= 2 &&
+    numbers.every((n, i) => Number.isFinite(n) && String(n) === parts[i]);
+  if (!valid) throw invalidInput("INVALID_CURSOR", "cursor is not a value returned by list");
+  return { ts: numbers[0]!, creationTime: numbers[1] };
+}
+
 /** Paginated raw events for an event name, newest first. */
 export const list = query({
   args: {
@@ -400,24 +434,42 @@ export const list = query({
   },
   returns: eventPage,
   handler: async (ctx, args) => {
-    // `.paginate()` is not supported inside a Convex component, so paginate
-    // manually with a `ts`-keyed cursor (newest-first). Bounded + index-backed.
-    // Note: events sharing the exact boundary `ts` may be skipped across a page
-    // edge — adequate for a raw-event peek; precise feeds belong in the host.
+    // `.paginate()` is not supported inside a Convex component, so paginate manually,
+    // newest first, on `by_scope_name_ts` (whose last key is the implicit `_creationTime`).
+    // The cursor is the last event's `(ts, _creationTime)`: first finish the events at that
+    // `ts` created before it, then continue below that `ts`. Each phase reads at most
+    // `numItems + 1` events, so events sharing a `ts` are never skipped or repeated.
+    assertNonEmpty("scope", args.scope);
+    assertNonEmpty("name", args.name);
     const { numItems, cursor } = args.paginationOpts;
     assertCount("numItems", numItems);
-    const before = cursor ? Number(cursor) : null;
-    if (before !== null && !Number.isFinite(before)) {
-      throw invalidInput("INVALID_CURSOR", "cursor is not a value returned by list");
+    const after = parseCursor(cursor);
+    let rows: Doc<"events">[] = [];
+    if (after?.creationTime !== undefined) {
+      const { ts, creationTime } = after;
+      rows = await ctx.db
+        .query("events")
+        .withIndex("by_scope_name_ts", (q) =>
+          q
+            .eq("scope", args.scope)
+            .eq("name", args.name)
+            .eq("ts", ts)
+            .lt("_creationTime", creationTime),
+        )
+        .order("desc")
+        .take(numItems + 1);
     }
-    const rows = await ctx.db
-      .query("events")
-      .withIndex("by_scope_name_ts", (q) => {
-        const base = q.eq("scope", args.scope).eq("name", args.name);
-        return before !== null ? base.lt("ts", before) : base;
-      })
-      .order("desc")
-      .take(numItems + 1);
+    if (rows.length <= numItems) {
+      const older = await ctx.db
+        .query("events")
+        .withIndex("by_scope_name_ts", (q) => {
+          const base = q.eq("scope", args.scope).eq("name", args.name);
+          return after !== null ? base.lt("ts", after.ts) : base;
+        })
+        .order("desc")
+        .take(numItems + 1 - rows.length);
+      rows = rows.concat(older);
+    }
 
     const hasMore = rows.length > numItems;
     const page = hasMore ? rows.slice(0, numItems) : rows;
@@ -436,7 +488,7 @@ export const list = query({
         dedupeKey: e.dedupeKey,
       })),
       isDone: !hasMore,
-      continueCursor: last ? String(last.ts) : "",
+      continueCursor: last ? `${last.ts}:${last._creationTime}` : "",
     };
   },
 });

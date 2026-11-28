@@ -139,6 +139,64 @@ describe("timeseries", () => {
   });
 });
 
+describe("top limits", () => {
+  it("returns 20 rows by default and at most 100 for a larger limit", async () => {
+    const t = initConvexTest();
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 150; i++) {
+        await ctx.db.insert("rollups", {
+          scope: "default", name: "view", granularity: "day", bucket: D(1, 0),
+          dim: "plan", val: `p${i}`, count: i + 1,
+        });
+      }
+    });
+    const byDefault = await t.query(api.queries.top, {
+      scope: "default", name: "view", dimension: "plan",
+    });
+    expect(byDefault).toHaveLength(20);
+    expect(byDefault[0]).toEqual({ value: "p149", count: 150 });
+    const capped = await t.query(api.queries.top, {
+      scope: "default", name: "view", dimension: "plan", limit: 500,
+    });
+    expect(capped).toHaveLength(100);
+    expect(capped.every((row, i) => i === 0 || capped[i - 1]!.count >= row.count)).toBe(true);
+  });
+});
+
+describe("without the day granularity", () => {
+  it("top is empty and a ranged metric is 0, while the lifetime metric still counts", async () => {
+    const t = initConvexTest();
+    await seed(t, [
+      { ts: D(1), props: { plan: "pro" }, dimensions: ["plan"], granularities: ["hour"] },
+    ]);
+    const q = { scope: "default", name: "view" };
+    expect(await t.query(api.queries.top, { ...q, dimension: "plan" })).toEqual([]);
+    expect(await t.query(api.queries.metric, { ...q, range: {} })).toBe(0);
+    expect(await t.query(api.queries.metric, q)).toBe(1);
+    expect(
+      await t.query(api.queries.timeseries, { ...q, granularity: "day", range: {} }),
+    ).toEqual([]);
+    expect(
+      await t.query(api.queries.timeseries, { ...q, granularity: "hour", range: {} }),
+    ).toEqual([{ bucket: D(1), count: 1 }]);
+  });
+});
+
+describe("where values", () => {
+  it("matches a number filter against the same value tracked as a string", async () => {
+    const t = initConvexTest();
+    await seed(t, [
+      { ts: D(1), props: { n: 1 }, dimensions: ["n"] },
+      { ts: D(1), props: { n: "1" }, dimensions: ["n"] },
+    ]);
+    expect(
+      await t.query(api.queries.metric, {
+        scope: "default", name: "view", where: { dim: "n", val: 1 },
+      }),
+    ).toBe(2);
+  });
+});
+
 describe("uniques", () => {
   it("computes DAU/WAU/MAU + a trend from subjects", async () => {
     const t = initConvexTest();
@@ -182,6 +240,24 @@ describe("uniques", () => {
     expect(r.mau).toBe(0);
     expect(r.wau).toBe(0);
     expect(r.trend).toHaveLength(1);
+  });
+
+  it("counts wau within 7 days and mau within 30 days of to, and averages dau over trend buckets", async () => {
+    const t = initConvexTest();
+    const to = D(20);
+    await seed(t, [
+      { ts: to - 86400000, subjectRef: "recent" },
+      { ts: to - 10 * 86400000, subjectRef: "tenDays" },
+      { ts: to - 40 * 86400000, subjectRef: "fortyDays" },
+      { ts: to + 86400000, subjectRef: "afterTo" },
+    ]);
+    const r = await t.query(api.queries.uniques, {
+      scope: "default", granularity: "day", range: { from: to - 60 * 86400000, to },
+    });
+    expect(r.wau).toBe(1);
+    expect(r.mau).toBe(2);
+    expect(r.trend.map((p) => p.uniques)).toEqual([1, 1, 1]);
+    expect(r.dau).toBe(1);
   });
 });
 

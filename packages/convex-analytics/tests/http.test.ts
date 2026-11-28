@@ -172,3 +172,77 @@ describe("GET query endpoints", () => {
     expect((await res.json()).count).toBe(1);
   });
 });
+
+describe("REST results, scope fallback and keys", () => {
+  let t: ReturnType<typeof initConvexTest>;
+  const post = (body: unknown, headers: Record<string, string> = auth) =>
+    t.fetch("/track", {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: typeof body === "string" ? body : JSON.stringify(body),
+    });
+  beforeEach(async () => {
+    t = initConvexTest();
+    await withKey(t);
+  });
+
+  it("answers 201 with result dropped (sampled out) and duplicate (dedupeKey seen)", async () => {
+    const dropped = await post({ name: "e", dimensions: [], sampleRate: 0 });
+    expect(dropped.status).toBe(201);
+    expect(await dropped.json()).toEqual({ result: "dropped" });
+
+    expect(await (await post({ name: "e", dimensions: [], dedupeKey: "k" })).json())
+      .toEqual({ result: "tracked" });
+    const duplicate = await post({ name: "e", dimensions: [], dedupeKey: "k" });
+    expect(duplicate.status).toBe(201);
+    expect(await duplicate.json()).toEqual({ result: "duplicate" });
+    expect(await t.query(api.queries.metric, { scope: "default", name: "e" })).toBe(1);
+  });
+
+  it("falls back to the default scope for an empty or non-string scope", async () => {
+    expect((await post({ name: "e", dimensions: [], scope: "" })).status).toBe(201);
+    expect((await post({ name: "e", dimensions: [], scope: 7 })).status).toBe(201);
+    expect(await t.query(api.queries.metric, { scope: "default", name: "e" })).toBe(2);
+    const res = await t.fetch("/metric?name=e&scope=", { headers: auth });
+    expect(await res.json()).toEqual({ name: "e", count: 2 });
+  });
+
+  it("accepts any key of a multi-key apiKeys list", async () => {
+    await t.mutation(api.mutations.configSet, {
+      scope: "default", key: "apiKeys", value: JSON.stringify(["first", "second"]),
+    });
+    expect((await t.fetch("/metric?name=e", { headers: { "x-api-key": "second" } })).status)
+      .toBe(200);
+    expect((await t.fetch("/metric?name=e", { headers: { "x-api-key": "third" } })).status)
+      .toBe(401);
+  });
+
+  it("names each auth failure in the 401 body, including a stored empty key list", async () => {
+    const body = async (headers: Record<string, string>, scope = "default") =>
+      (await t.fetch(`/metric?name=e&scope=${scope}`, { headers })).json();
+    expect(await body({})).toEqual({ error: "Missing x-api-key header" });
+    expect(await body({ "x-api-key": "nope" })).toEqual({ error: "Invalid API key" });
+    expect(await body(auth, "unset")).toEqual({ error: "API keys not configured" });
+    await t.mutation(api.mutations.configSet, { scope: "blank", key: "apiKeys", value: "" });
+    expect(await body(auth, "blank")).toEqual({ error: "API keys not configured" });
+  });
+
+  it("rejects invalid JSON with 400 before checking the key", async () => {
+    const res = await post("{not json", {});
+    expect(res.status).toBe(400);
+    expect(await res.json()).toEqual({ error: "Invalid JSON body" });
+  });
+
+  it("ignores wrong-typed optional fields and tracks with server time", async () => {
+    const before = Date.now();
+    const res = await post({
+      name: "e", dimensions: [], ts: "x", subjectRef: 1, sessionRef: false, dedupeKey: {},
+    });
+    expect(await res.json()).toEqual({ result: "tracked" });
+    const page = await t.query(api.queries.list, {
+      scope: "default", name: "e", paginationOpts: { numItems: 1, cursor: null },
+    });
+    expect(page.page[0]!.ts).toBeGreaterThanOrEqual(before);
+    expect(page.page[0]!.subjectRef).toBeUndefined();
+  });
+});
