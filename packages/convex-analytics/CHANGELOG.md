@@ -122,8 +122,8 @@ takes longer on large `rollups` and `subjects` tables.
   spread the readonly `webDimensions` tuple (`dimensions: [...webDimensions]`) so they
   type-check.
 - Package metadata: `homepage` is https://oss.vllnt.com/packages/convex-analytics.
-- Stable versions are published only from a `vX.Y.Z` tag on `main` with npm provenance; canary
-  builds publish from `main` under the `canary` dist-tag.
+- Stable versions are published only from a `vX.Y.Z` tag on `main` with npm provenance; every
+  push to `main` publishes a canary build under the `canary` dist-tag.
 - Internal: CI, tests, release workflow (SHA-pinned actions) and tooling (pnpm 10, 7-day
   release-age gate, dependency overrides); the changelog now lives in `packages/convex-analytics/`.
 
