@@ -89,9 +89,9 @@ takes longer on large `rollups` and `subjects` tables.
   - `list` with a `cursor` that is `""`, blank or malformed (`INVALID_CURSOR`): pass `null` for
     the first page, then the previous `continueCursor`. A bare-timestamp cursor from an earlier
     version still works;
-  - REST: blank or non-numeric `from`, `to` or `limit`, and a `granularities` that is not an
-    array of `minute` / `hour` / `day`, now return `400` (they used to be misread silently or,
-    for an unknown granularity, fail with `500`): send valid values.
+  - REST: blank or non-numeric `from`, `to` or `limit`, and a non-null `granularities` that is
+    not an array of `minute` / `hour` / `day`, now return `400` (they used to be misread
+    silently or, for an unknown granularity, fail with `500`): send valid values.
 - `list` `continueCursor` is now `<ts>:<_creationTime>` (was `<ts>`); treat it as opaque and
   pass it back unchanged.
 - Node: `engines.node` is now `>=20` (was `>=18`), because `convex` 1.45.0, the lowest version
