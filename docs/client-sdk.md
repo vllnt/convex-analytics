@@ -94,7 +94,7 @@ configure(ctx, opts?: { retentionDays?: number; sampleRate?: number; sessionIdle
 Stores `retentionDays` and `sessionIdleMs` in the `config` table for the scope, where the
 `prune` and `closeSessions` crons read them. An omitted option falls back to the constructor
 config; an option missing from both is not written. `sampleRate` is stored too, but nothing
-reads it. Errors: `INVALID_CONFIG`, `INVALID_SAMPLE_RATE`.
+reads it. Errors: `EMPTY_STRING`, `INVALID_CONFIG`, `INVALID_SAMPLE_RATE`.
 
 ## Queries
 
@@ -107,7 +107,8 @@ metric(ctx, name: string, opts?: { range?: Range; where?: Where; scope?: string 
 
 Without `range` and `where`: the lifetime counter for `(scope, name)`, which `prune` and
 `backfill` never change. With either: the sum of the matching `day` rollup rows. Range bounds
-are rounded down to the start of their day and are inclusive.
+are rounded down to the start of their day and are inclusive. Errors: `EMPTY_STRING` (`scope`,
+`name` or `where.dim`), `INVALID_TIMESTAMP`.
 
 ### top
 
@@ -117,7 +118,8 @@ top(ctx, name: string, dimension: string, opts?: { range?: Range; limit?: number
 ```
 
 Values of `dimension` from `day` rollups, ranked by count. `limit` defaults to 20 and is capped
-at 100. `value` is always a string. Errors: `INVALID_COUNT`.
+at 100. `value` is always a string. Errors: `EMPTY_STRING` (`scope`, `name` or `dimension`),
+`INVALID_TIMESTAMP`, `INVALID_COUNT`.
 
 ### timeseries
 
@@ -128,6 +130,7 @@ timeseries(ctx, name: string, opts: { granularity: Granularity; range: Range; wh
 
 Counts per bucket, sorted by ascending `bucket` (bucket start in epoch milliseconds). Only
 buckets that have events are returned. `range` is required but `{}` reads all buckets.
+Errors: `EMPTY_STRING` (`scope`, `name` or `where.dim`), `INVALID_TIMESTAMP`.
 
 ### uniques
 
@@ -141,6 +144,7 @@ Reads subjects whose last event (`lastSeen`) is in the range (default: the 30 da
 before `range.to`. `trend` puts each subject in the `granularity` bucket of its last event;
 `dau` is the rounded mean of the `trend` buckets (a per-hour mean with `"hour"`), over buckets
 that have at least one subject. A subject seen again after `range.to` is not counted.
+Errors: `EMPTY_STRING` (`scope`), `INVALID_TIMESTAMP`.
 
 ### funnel
 
@@ -153,7 +157,7 @@ Ordered conversion per `subjectRef`: a subject reaches step `n` when it has a st
 or after the time it reached step `n - 1`. `rate` is relative to the first step. Needs at least
 2 steps (else the plain `Error` `Funnel requires at least 2 steps`). Reads at most 10,000 events
 per step, oldest first; events without `subjectRef` are ignored. Default range: the 30 days
-before `range.to`.
+before `range.to`. Errors: `EMPTY_STRING` (`scope` or a step), `INVALID_TIMESTAMP`.
 
 ### retention
 
@@ -166,7 +170,7 @@ Groups subjects by the bucket of their first event (`granularity` default `"day"
 `retained[p]` is the share of the cohort whose last event falls in bucket `p + 1` after the
 cohort bucket, so a subject counts in one period only. `periods` is capped at 30; at most
 10,000 subjects are read. Default `cohortRange.from`: `periods` buckets before
-`cohortRange.to`. Errors: `INVALID_COUNT`.
+`cohortRange.to`. Errors: `EMPTY_STRING` (`scope`), `INVALID_TIMESTAMP`, `INVALID_COUNT`.
 
 ### distribution
 
@@ -178,7 +182,8 @@ distribution(ctx, name: string, measure: string, opts: { buckets: number[]; rang
 Histogram of the numeric prop `measure`. `buckets` are upper bounds (sorted for you); a value
 falls in the first bin whose `upper >= value`, larger values in `overflow`. Non-numeric values
 are ignored. `sum / count` is the mean. Reads at most 50,000 raw events in the range, oldest
-first, then applies `where`. Default `range.from` is 0. Errors: `INVALID_BUCKETS`.
+first, then applies `where`. Default `range.from` is 0. Errors: `EMPTY_STRING` (`scope`, `name`,
+`measure` or `where.dim`), `INVALID_TIMESTAMP`, `INVALID_BUCKETS`.
 
 ### list
 
@@ -188,8 +193,10 @@ list(ctx, name: string, paginationOpts: PaginationOpts, opts?: { scope?: string 
 ```
 
 One page of raw events for an event name, newest first. Pass `cursor: null` first, then the
-previous `continueCursor`. Events sharing the exact `ts` at a page boundary can be skipped.
-Errors: `INVALID_COUNT`, `INVALID_CURSOR`.
+previous `continueCursor`; walking the pages returns every event once, including events that
+share a `ts` across a page edge. A cursor from an earlier version (a bare timestamp) still
+works. Errors: `EMPTY_STRING` (`scope` or `name`), `INVALID_COUNT`, `INVALID_CURSOR` (a cursor
+that is `""`, blank or not in the form `list` returns).
 
 ## Identifying entities
 
@@ -440,8 +447,10 @@ ctx.runMutation(components.analytics.mutations.configSet, { scope: string, key: 
 ```
 
 Creates or replaces the config value at `(scope, key)` and registers the scope. Store REST keys
-as `key: "apiKeys"` with `value: JSON.stringify(["key"])`. Errors: `EMPTY_STRING` for an empty
-`scope` or `key`.
+as `key: "apiKeys"` with `value: JSON.stringify(["key"])`. For the keys `configure` owns
+(`retentionDays`, `sessionIdleMs`, `sampleRate`) it accepts only values `configure` accepts.
+Errors: `EMPTY_STRING` for an empty `scope` or `key`; `INVALID_CONFIG` when `retentionDays` or
+`sessionIdleMs` is not a positive finite number, or `sampleRate` is not a number from 0 to 1.
 
 ### configGet
 

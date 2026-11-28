@@ -124,15 +124,15 @@ Mutations and queries reject clearly invalid input with a `ConvexError` whose da
 
 | Code                  | Raised when                                                                                       |
 | --------------------- | ------------------------------------------------------------------------------------------------- |
-| `EMPTY_STRING`        | `scope`, `name`, `subjectRef`, `sessionRef`, `dedupeKey`, a dimension, or a config `key` is `""`. |
+| `EMPTY_STRING`        | A `scope`, `name`, ref, `dedupeKey`, dimension, funnel step, measure, or config `key` is `""`.    |
 | `INVALID_TIMESTAMP`   | `ts`, or a range `from` / `to`, is `NaN` or infinite.                                             |
 | `INVALID_SAMPLE_RATE` | `sampleRate` is not a number from 0 to 1.                                                         |
 | `INVALID_PROP_VALUE`  | A prop is `NaN`, infinite, an object, or an array.                                                |
 | `INVALID_PROP_KEY`    | A prop key is not printable ASCII, is over 1024 characters, or starts with `$` (HTTP).            |
 | `INVALID_COUNT`       | `limit`, `periods`, or `numItems` is not a positive integer.                                      |
-| `INVALID_CURSOR`      | A `list` cursor is not one returned by `list`.                                                    |
+| `INVALID_CURSOR`      | A `list` cursor is `""`, blank, or not in the form `list` returns.                                |
 | `INVALID_BUCKETS`     | A `distribution` bucket bound is `NaN` or infinite.                                               |
-| `INVALID_CONFIG`      | `retentionDays` or `sessionIdleMs` is not a positive finite number.                               |
+| `INVALID_CONFIG`      | `retentionDays` / `sessionIdleMs` is not a positive finite number, or a `configSet` `sampleRate` is outside 0 to 1. |
 
 Everything the component stores comes from the host: `props`, `subjectRef`, and so on are
 stored as given, and the component never logs event data. Keep personal data (emails, IP

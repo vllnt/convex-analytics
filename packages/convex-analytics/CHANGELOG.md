@@ -5,13 +5,14 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [0.2.0] - Unreleased
+## [0.2.0] - 2026-11-28
 
 This release changes behaviour for invalid input: calls that `0.1.0` accepted with `NaN` or
-infinite numbers, empty strings or out-of-range limits now throw typed `ConvexError` codes (see
-**Fixed**), and the REST routes answer them with `400`; non-scalar REST `props` return `400`
-instead of failing unhandled. Hosts that passed such input must handle these errors before
-upgrading from `^0.1.0`. The next `convex deploy` also builds the new indexes (see **Changed**
+infinite numbers, empty strings (on writes, reads and `backfill`), out-of-range limits, blank
+or malformed `list` cursors, or `configSet` values that `configure` would refuse now throw typed
+`ConvexError` codes (see **Fixed** and **Changed**), and the REST routes answer them with `400`;
+non-scalar REST `props` return `400` instead of failing unhandled. Hosts that passed such input
+must handle these errors before upgrading from `^0.1.0`. Node 20 or later is required. The next `convex deploy` also builds the new indexes (see **Changed**
 and **Fixed**) over existing rows, which takes longer on large `rollups` and `subjects` tables.
 
 ### Added
@@ -36,12 +37,26 @@ and **Fixed**) over existing rows, which takes longer on large `rollups` and `su
   `INVALID_COUNT`, `INVALID_CURSOR`, `INVALID_BUCKETS`, `INVALID_CONFIG`): `NaN` or infinite
   `ts`, range bounds, `sampleRate` and number props; empty `scope`, `name`, `subjectRef`,
   `sessionRef`, `dedupeKey`, dimensions and config keys; non-scalar REST `props` values; non-positive or
-  non-integer `limit`, `periods` and `numItems`; and non-numeric `list` cursors. A negative
+  non-integer `limit`, `periods` and `numItems`; and empty, blank or malformed `list` cursors. A negative
   `top` limit used to return all but the last rows; non-finite timestamps used to create `NaN`
   rollup buckets.
 - `configure` rejects non-positive `retentionDays` and `sessionIdleMs`, which would otherwise
   make `prune` delete every event.
 - Inherited keys such as `constructor` are no longer rolled up as dimensions.
+- A dimension or granularity listed twice in `dimensions` / `granularities` (in `track`, the
+  client config, `POST /track` or `backfill`) no longer counts one event several times; each
+  distinct entry is used once.
+- `configSet` no longer stores a `retentionDays`, `sessionIdleMs` or `sampleRate` value that
+  `configure` would reject (for example `retentionDays: "0"`, after which the next `prune`
+  deleted every raw event in the scope). The `prune` and `closeSessions` crons also ignore a
+  stored value that is not a positive finite number and use the default, so a row written by an
+  earlier version cannot wipe data.
+- `metric`, `top`, `timeseries`, `uniques`, `funnel`, `retention`, `distribution`, `list` and
+  `backfill` reject empty strings with `EMPTY_STRING`, as the writes do; they used to return
+  `0` or empty results, and `backfill` with `dimensions: [""]` dropped every dimension rollup.
+- `list` no longer skips events that share a `ts` at a page edge: the cursor now carries the
+  event's `_creationTime` as a tie-break, so paging returns every event exactly once. A
+  `cursor: ""` no longer restarts from the newest page.
 - The REST routes return `400 { error, code }` for typed input errors, including nested `props`
   values and non-numeric `from`, `to` or `limit` (blank or malformed values used to widen the
   range silently), and `400 { error }` for non-object bodies and malformed `dimensions` /
@@ -59,6 +74,25 @@ and **Fixed**) over existing rows, which takes longer on large `rollups` and `su
 
 ### Changed
 
+- Calls that now throw for input they accepted before; handle `data.code` or fix the input:
+  - empty-string `scope`, `name`, `dimension`, `where.dim`, `funnel` step or `distribution`
+    `measure` on reads, and empty `scope`, `name` or `dimensions` entries on `backfill`
+    (`EMPTY_STRING`): pass a non-empty value;
+  - `configSet` with an invalid `retentionDays`, `sessionIdleMs` or `sampleRate` value
+    (`INVALID_CONFIG`): store what `configure` accepts, or call `configure`;
+  - `list` with a `cursor` that is `""`, blank or malformed (`INVALID_CURSOR`): pass `null` for
+    the first page, then the previous `continueCursor`. A bare-timestamp cursor from an earlier
+    version still works.
+- Node: `engines.node` is now `>=20` (was `>=18`), because `convex` 1.45.0, the lowest version
+  of the `convex` peer range, requires Node 20 or later.
+- Docs: Limits and gotchas now state that write throughput per `(scope, name)` is limited by
+  shared rollup rows (parallel bursts can fail with an optimistic concurrency error, and the
+  event is not stored), and that Convex's per-function read and time limits can end `funnel`,
+  `retention`, `distribution` and `backfill` before their caps. The docs name the crons
+  (`analytics:prune-events`, `analytics:close-sessions`), say the rate limit is per
+  `(scope, sessionRef)`, and list each method's errors.
+- Tests: regression tests for each fix, plus tests for the caps, crons, `./test`, REST results
+  and hook states.
 - `track` no longer writes to the `@convex-dev/aggregate` child: no query read it. One fewer
   component call and B-tree write per tracked event. The child stays mounted.
 - Drop the unused `events.by_scope_subject_ts`, `events.by_scope_session_ts` and
@@ -83,8 +117,10 @@ and **Fixed**) over existing rows, which takes longer on large `rollups` and `su
   triggers it.
 - Dependencies since `0.1.0`: `@convex-dev/rate-limiter` `^0.3.2` → `^0.4.3` (its component adds a
   `pendingUpdates` table, created on deploy), `@convex-dev/aggregate` `^0.3.0` → `^0.3.4` and
-  `@convex-dev/sharded-counter` `^0.2.1` → `^0.2.4`. The `convex` peer range stays `^1.45.0`;
-  tests pass on 1.45.0 and 1.51.0.
+  `@convex-dev/sharded-counter` `^0.2.1` → `^0.2.4`. The `convex` peer range stays `^1.45.0`.
+  The test suite runs on `convex` 1.51.0; `pnpm test:package` type-checks the README and docs
+  examples against 1.45.0; and a consumer app on `convex` 1.45.0 with `react` 18.3.1, run on a
+  local Convex backend, passed the quick start, a REST route and the React hooks.
 
 ## [0.1.0] - 2026-09-01
 
