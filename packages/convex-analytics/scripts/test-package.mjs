@@ -1,6 +1,7 @@
 /**
- * Pack this package, install the tarball with pnpm (under the repo's release-age rule) in a
- * temporary project, and check what a consumer gets under node_modules/@vllnt/convex-analytics/:
+ * Pack this package, install the tarball with the repo's pinned pnpm (under the repo's
+ * release-age rule) in a temporary project, and check what a consumer gets under
+ * node_modules/@vllnt/convex-analytics/:
  * the required docs and entry points are present, contributor and internal files are absent, and every
  * relative link in llms.txt, README.md and docs/*.md resolves inside the installed package.
  * It imports every `exports` entry with plain Node and type-checks a strict `nodenext`
@@ -109,6 +110,21 @@ function releaseAgeRule(file) {
   return `minimumReleaseAge: ${age}\nminimumReleaseAgeExclude:\n${excluded.join("\n")}\n`;
 }
 
+/**
+ * The root package.json `packageManager` (`pnpm@<exact version>`), so the temporary project
+ * installs with the repo's pnpm. Without it, Corepack would fetch the newest pnpm, which can
+ * be younger than the release-age rule.
+ * @param {string} file @returns {{ packageManager: string, version: string }}
+ */
+function pinnedPnpm(file) {
+  const packageManager = JSON.parse(readFileSync(file, "utf8")).packageManager;
+  const version = /^pnpm@(\d+\.\d+\.\d+)$/u.exec(String(packageManager))?.[1];
+  if (version === undefined) {
+    throw new Error(`${file}: expected "packageManager": "pnpm@<x.y.z>", got ${JSON.stringify(packageManager)}`);
+  }
+  return { packageManager, version };
+}
+
 /** @param {string} dir @returns {string[]} */
 function walk(dir) {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
@@ -210,12 +226,21 @@ try {
     }),
   );
   const tarball = join(temporary, packed[0].filename);
-  writeFileSync(join(temporary, "package.json"), JSON.stringify({ private: true, type: "module" }));
+  const pnpm = pinnedPnpm(join(packageDir, "..", "..", "package.json"));
+  writeFileSync(
+    join(temporary, "package.json"),
+    JSON.stringify({ private: true, type: "module", packageManager: pnpm.packageManager }),
+  );
   // No lockfile here, so versions resolve fresh: pnpm applies the repo's release-age rule
   // (npm ignores it). Peers are neither auto-installed nor strict, as with --legacy-peer-deps.
   const workspace = `${releaseAgeRule(join(packageDir, "..", "..", "pnpm-workspace.yaml"))}autoInstallPeers: false\nstrictPeerDependencies: false\n`;
   writeFileSync(join(temporary, "pnpm-workspace.yaml"), workspace);
   console.log(`temporary pnpm-workspace.yaml:\n${workspace}`);
+  const used = execFileSync("pnpm", ["--version"], { cwd: temporary, encoding: "utf8" }).trim();
+  if (used !== pnpm.version) {
+    throw new Error(`temporary install would use pnpm ${used}, but packageManager pins ${pnpm.version}`);
+  }
+  console.log(`OK    temporary install uses pnpm ${used} (${pnpm.packageManager})`);
   execFileSync("pnpm", ["add", tarball, ...EXAMPLE_DEPENDENCIES, "--ignore-scripts", "--loglevel=error"], {
     cwd: temporary,
     stdio: "inherit",
