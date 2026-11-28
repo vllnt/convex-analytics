@@ -8,27 +8,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.2.0] - 2026-11-28
 
 This release changes behaviour for invalid input: calls that `0.1.0` accepted with `NaN` or
-infinite numbers, empty strings (on writes, reads and `backfill`), out-of-range limits, blank
-or malformed `list` cursors, or `configSet` values that `configure` would refuse now throw typed
-`ConvexError` codes (see **Fixed** and **Changed**), and the REST routes answer them with `400`;
-non-scalar REST `props` return `400` instead of failing unhandled. Hosts that passed such input
-must handle these errors before upgrading from `^0.1.0`. Node 20 or later is required. The next `convex deploy` also builds the new indexes (see **Changed**
-and **Fixed**) over existing rows, which takes longer on large `rollups` and `subjects` tables.
+infinite numbers, empty strings (on writes, reads and `backfill`), non-positive or non-integer
+limits, blank or malformed `list` cursors, or `configSet` values that `configure` would refuse
+now throw typed `ConvexError` codes (see **Changed**), and the REST routes answer them with
+`400`; non-scalar REST `props` return `400` instead of failing unhandled. Hosts that passed such
+input must handle these errors before upgrading from `^0.1.0`. Node 20 or later is required.
+The next `convex deploy` also builds the new indexes (see **Changed**) over existing rows, which
+takes longer on large `rollups` and `subjects` tables.
 
 ### Added
 
 - The npm package now ships the user docs (`docs/*.md`), `llms.txt` and `CHANGELOG.md`, so
   `node_modules/@vllnt/convex-analytics/` holds docs that match the installed version.
-  `llms.txt` links to them with relative paths. `pnpm test:package` (run in CI) installs the
-  packed tarball and fails when a required file is missing, an internal file ships, or a
-  relative link does not resolve.
+  `llms.txt` links to them with relative paths.
 - Export `./convex.config.js` (same target as `./convex.config`), which the Convex Components
   Directory preflight requires alongside `./_generated/component.js`.
 - Rewritten README for coding agents: when to use, a complete quick start, a table of every
   export of every entry point, common tasks, every error code and message with its fix, limits
   and caps, and compatibility. New `docs/react.md`; every export has a TSDoc summary and a
-  reference heading. `pnpm test:package` now also checks this documentation contract and
-  type-checks every README and docs example against the packed package and `convex` 1.45.0.
+  reference heading.
 
 ### Fixed
 
@@ -36,12 +34,13 @@ and **Fixed**) over existing rows, which takes longer on large `rollups` and `su
   `INVALID_TIMESTAMP`, `INVALID_SAMPLE_RATE`, `INVALID_PROP_VALUE`, `INVALID_PROP_KEY`,
   `INVALID_COUNT`, `INVALID_CURSOR`, `INVALID_BUCKETS`, `INVALID_CONFIG`): `NaN` or infinite
   `ts`, range bounds, `sampleRate` and number props; empty `scope`, `name`, `subjectRef`,
-  `sessionRef`, `dedupeKey`, dimensions and config keys; non-scalar REST `props` values; non-positive or
-  non-integer `limit`, `periods` and `numItems`; and empty, blank or malformed `list` cursors. A negative
-  `top` limit used to return all but the last rows; non-finite timestamps used to create `NaN`
-  rollup buckets.
+  `sessionRef`, `dedupeKey`, dimensions and config keys; prop keys Convex cannot store;
+  non-scalar REST `props` values; non-positive or non-integer `limit`, `periods` and
+  `numItems`; non-finite `distribution` buckets; and empty, blank or malformed `list` cursors.
+  A negative `top` limit used to return all but the last rows; non-finite timestamps used to
+  create `NaN` rollup buckets.
 - `configure` rejects non-positive `retentionDays` and `sessionIdleMs`, which would otherwise
-  make `prune` delete every event.
+  make `prune` delete every event or `closeSessions` close every session.
 - Inherited keys such as `constructor` are no longer rolled up as dimensions.
 - A dimension or granularity listed twice in `dimensions` / `granularities` (in `track`, the
   client config, `POST /track` or `backfill`) no longer counts one event several times; each
@@ -62,65 +61,80 @@ and **Fixed**) over existing rows, which takes longer on large `rollups` and `su
   range silently), and `400 { error }` for non-object bodies and malformed `dimensions` /
   `granularities` / `props`; a malformed stored `apiKeys` value returns `500` with a clear
   message instead of an unhandled exception.
-- `metric`, `top` and `timeseries` read only the rollup buckets in the requested range, and
-  `uniques` reads only subjects active in range through a new `by_scope_lastSeen` index.
 - Add `.js` extensions to every relative import in `src/` so `@vllnt/convex-analytics/test`
   type-checks under `moduleResolution: nodenext`.
-- `convex` is declared only as a (now required) peer dependency, no longer also as a runtime
-  dependency, so a host on `convex` 1.45 to 1.47 no longer gets a second, nested `convex` copy.
-- The package build's turbo cache now covers the docs it copies from the repo root, so a build
-  can no longer ship stale or missing `README.md`, `LICENSE`, `llms.txt` or `docs/` after a root
-  doc change or a cache hit. `pnpm lint` checks this with a turbo dry run.
+- The package build can no longer ship stale or missing `README.md`, `LICENSE`, `llms.txt` or
+  `docs/` after a root doc change.
 
 ### Changed
 
 - Calls that now throw for input they accepted before; handle `data.code` or fix the input:
-  - empty-string `scope`, `name`, `dimension`, `where.dim`, `funnel` step or `distribution`
-    `measure` on reads, and empty `scope`, `name` or `dimensions` entries on `backfill`
+  - `track` with an empty `scope`, `name`, `subjectRef`, `sessionRef`, `dedupeKey` or
+    `dimensions` entry (`EMPTY_STRING`), a `NaN` or infinite `ts` (`INVALID_TIMESTAMP`), a
+    `sampleRate` outside `0..1` (`INVALID_SAMPLE_RATE`) or a `NaN` or infinite number prop
+    (`INVALID_PROP_VALUE`): omit the field or pass a valid value;
+  - `configure` with an empty `scope` (`EMPTY_STRING`), a `retentionDays` or `sessionIdleMs`
+    that is not a positive finite number (`INVALID_CONFIG`), or a `sampleRate` outside `0..1`
+    (`INVALID_SAMPLE_RATE`): pass a valid value or omit it;
+  - `configSet` with an empty `scope` or `key` (`EMPTY_STRING`), or an invalid `retentionDays`,
+    `sessionIdleMs` or `sampleRate` value (`INVALID_CONFIG`): store what `configure` accepts,
+    or call `configure`;
+  - reads with an empty `scope`, `name`, `dimension`, `where.dim`, `funnel` step or
+    `distribution` `measure`, and `backfill` with an empty `scope`, `name` or `dimensions` entry
     (`EMPTY_STRING`): pass a non-empty value;
-  - `configSet` with an invalid `retentionDays`, `sessionIdleMs` or `sampleRate` value
-    (`INVALID_CONFIG`): store what `configure` accepts, or call `configure`;
+  - reads with `NaN` or infinite `range` / `cohortRange` bounds (`INVALID_TIMESTAMP`), a `top`
+    `limit`, `retention` `periods` or `list` `numItems` that is not a positive integer
+    (`INVALID_COUNT`), or non-finite `distribution` `buckets` (`INVALID_BUCKETS`): pass finite
+    values and positive integers;
   - `list` with a `cursor` that is `""`, blank or malformed (`INVALID_CURSOR`): pass `null` for
     the first page, then the previous `continueCursor`. A bare-timestamp cursor from an earlier
-    version still works.
+    version still works;
+  - REST: blank or non-numeric `from`, `to` or `limit`, and a `granularities` that is not an
+    array of `minute` / `hour` / `day`, now return `400` (they used to widen the range, fall
+    back to the default `limit`, or fall back to `["day"]`): send valid values.
+- `list` `continueCursor` is now `<ts>:<_creationTime>` (was `<ts>`); treat it as opaque and
+  pass it back unchanged.
 - Node: `engines.node` is now `>=20` (was `>=18`), because `convex` 1.45.0, the lowest version
   of the `convex` peer range, requires Node 20 or later.
+- `convex` is now a required peer dependency (range still `^1.45.0`) and no longer also a
+  runtime dependency, so a host on an older `convex` 1.x no longer gets a second, nested copy.
+  The test suite runs on `convex` 1.51.0, and the README and docs examples are type-checked
+  against 1.45.0.
+- Dependencies since `0.1.0`: `@convex-dev/rate-limiter` `^0.3.2` → `^0.4.3` (its component adds a
+  `pendingUpdates` table, created on deploy), `@convex-dev/aggregate` `^0.3.0` → `^0.3.4` and
+  `@convex-dev/sharded-counter` `^0.2.1` → `^0.2.4`.
+- Reads touch less data: `metric`, `top` and `timeseries` read only the requested series in the
+  requested range (`rollups.by_scope_name_dim_val` is replaced by
+  `by_scope_name_gran_dim_val_bucket`), and `uniques` reads only subjects active in range
+  through a new `subjects.by_scope_lastSeen` index.
+- `track` no longer writes to the `@convex-dev/aggregate` child: no query read it. One fewer
+  component call and B-tree write per tracked event. The child stays mounted.
+- Drop the unused `events.by_scope_subject_ts`, `events.by_scope_session_ts` and
+  `sessions.by_scope_lastTs` indexes (2 fewer index writes per event, 1 fewer per session write).
 - Docs: Limits and gotchas now state that write throughput per `(scope, name)` is limited by
   shared rollup rows (parallel bursts can fail with an optimistic concurrency error, and the
   event is not stored), and that Convex's per-function read and time limits can end `funnel`,
   `retention`, `distribution` and `backfill` before their caps. The docs name the crons
   (`analytics:prune-events`, `analytics:close-sessions`), say the rate limit is per
-  `(scope, sessionRef)`, and list each method's errors.
-- Tests: regression tests for each fix, plus tests for the caps, crons, `./test`, REST results
-  and hook states.
-- `track` no longer writes to the `@convex-dev/aggregate` child: no query read it. One fewer
-  component call and B-tree write per tracked event. The child stays mounted.
-- Drop the unused `events.by_scope_subject_ts`, `events.by_scope_session_ts` and
-  `sessions.by_scope_lastTs` indexes (2 fewer index writes per event, 1 fewer per session write).
-- Replace `rollups.by_scope_name_dim_val` with `by_scope_name_gran_dim_val_bucket`. `metric` and
-  `timeseries` now read only the requested series instead of every dimension value in the range.
-- Release flow: stable versions publish only from a pushed `vX.Y.Z` tag on `main` through
-  `.github/workflows/publish.yml` (npm trusted publishing with provenance); actions are pinned
-  to commit SHAs. The changelog now lives in `packages/convex-analytics/`.
-- Tooling: pnpm 10 with a release-age gate and blocked install scripts; trimmed dependency
-  overrides.
-- Docs: input-error table, PII guidance, and an explicit statement that the component never
-  logs event data.
-- Docs match the source: the `scopes` table is documented (six tables, not five), the sharded
-  counter is keyed by `(scope, name)`, `convex` is a required peer dependency, and web-preset
-  examples spread the readonly `webDimensions` tuple (`dimensions: [...webDimensions]`) so
-  they type-check.
-- Package metadata: `homepage` is https://oss.vllnt.com/packages/convex-analytics. README adds
-  "For coding agents" and "Related packages" sections.
-- Release flow: canary publishes on every qualifying push to `main` without a repository-variable
-  gate, and a change to the shipped docs, `llms.txt`, README, LICENSE or changelog alone now
-  triggers it.
-- Dependencies since `0.1.0`: `@convex-dev/rate-limiter` `^0.3.2` → `^0.4.3` (its component adds a
-  `pendingUpdates` table, created on deploy), `@convex-dev/aggregate` `^0.3.0` → `^0.3.4` and
-  `@convex-dev/sharded-counter` `^0.2.1` → `^0.2.4`. The `convex` peer range stays `^1.45.0`.
-  The test suite runs on `convex` 1.51.0; `pnpm test:package` type-checks the README and docs
-  examples against 1.45.0; and a consumer app on `convex` 1.45.0 with `react` 18.3.1, run on a
-  local Convex backend, passed the quick start, a REST route and the React hooks.
+  `(scope, sessionRef)`, list each method's errors, document the `scopes` table (six tables,
+  not five) and the `(scope, name)` key of the sharded counter, and add an input-error table,
+  PII guidance and a statement that the component never logs event data. Web-preset examples
+  spread the readonly `webDimensions` tuple (`dimensions: [...webDimensions]`) so they
+  type-check.
+- Package metadata: `homepage` is https://oss.vllnt.com/packages/convex-analytics.
+- Stable versions are published only from a `vX.Y.Z` tag on `main` with npm provenance; canary
+  builds publish from `main` under the `canary` dist-tag.
+- Internal: CI, tests, release workflow (SHA-pinned actions) and tooling (pnpm 10, 7-day
+  release-age gate, dependency overrides); the changelog now lives in `packages/convex-analytics/`.
+
+### Removed
+
+- The repository's `llms-full.txt` bundle; use `llms.txt`.
+
+### Security
+
+- Docs no longer claim the React hooks are scope-gated: access control and `scope` belong to the
+  host query each hook is given.
 
 ## [0.1.0] - 2026-09-01
 

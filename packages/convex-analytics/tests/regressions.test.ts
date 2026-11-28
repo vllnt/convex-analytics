@@ -236,6 +236,39 @@ describe("list pages through events that share a ts", () => {
     expect(third.isDone).toBe(true);
   });
 
+  it("round-trips a negative fractional ts and a fractional _creationTime in the cursor", async () => {
+    const t = initConvexTest();
+    for (const n of [1, 2, 3]) {
+      await t.mutation(api.mutations.track, {
+        scope: "s", name: "e", props: { n }, ts: -1.5, dimensions: [], granularities: ["day"],
+      });
+    }
+    await t.mutation(api.mutations.track, {
+      scope: "s", name: "e", props: { n: 0 }, ts: -2.25, dimensions: [], granularities: ["day"],
+    });
+    const list = (cursor: string | null, numItems = 1) =>
+      t.query(api.queries.list, { scope: "s", name: "e", paginationOpts: { numItems, cursor } });
+
+    const seen: number[] = [];
+    let cursor: string | null = null;
+    for (;;) {
+      const res: FunctionReturnType<typeof api.queries.list> = await list(cursor);
+      seen.push(...res.page.map((e) => e.props["n"] as number));
+      if (res.isDone) break;
+      expect(res.continueCursor.startsWith("-1.5:")).toBe(true);
+      cursor = res.continueCursor;
+    }
+    expect(seen).toEqual([3, 2, 1, 0]);
+
+    // A real backend gives `_creationTime` a fractional part; a cursor just above the newest
+    // event's `_creationTime` must parse and resume with that event.
+    const all = await list(null, 10);
+    const newest = all.page[0]!;
+    const fractional = `${newest.ts}:${newest._creationTime + 0.25}`;
+    const res = await list(fractional, 10);
+    expect(res.page.map((e) => e.props["n"])).toEqual([3, 2, 1, 0]);
+  });
+
   it("still accepts an older ts-only cursor and resumes strictly before that ts", async () => {
     const t = initConvexTest();
     await seedTies(t);
