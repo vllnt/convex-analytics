@@ -7,8 +7,9 @@ fixed-shard counter; ranged/filtered metrics, top values, and time series scan m
 rows. They avoid raw-event scans but are not generally O(1).
 
 Every `track` of one `(scope, name)` updates the same total rollup row for each bucket and the
-same lifetime counter, and calls that share one `sessionRef` update that session's rate-limit
-bucket, so write throughput per `(scope, name)` is limited by these shared rows. Under a burst of
+same lifetime counter, and calls that share one `sessionRef` or `subjectRef` update that
+session's rate-limit bucket and its session or subject row, so write throughput per
+`(scope, name)` is limited by these shared rows. Under a burst of
 parallel calls, some fail with an optimistic concurrency error and the event is not stored (REST:
 `POST /track` returns `500`): retry failed calls or queue ingest.
 

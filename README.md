@@ -380,7 +380,7 @@ them as `400 { "error", "code" }`. Branch on `data.code`.
 | 401 `API keys not configured` | No `apiKeys` config row for the request's `scope`, or the stored value is `""` | Store keys with `configSet` for that scope |
 | 401 `Invalid API key` | The key is not in the scope's `apiKeys` list | Send a stored key or add it |
 | 500 `API keys misconfigured` | The stored `apiKeys` value is not a JSON array of strings | Store `JSON.stringify(["key"])` |
-| 500 without an `error` or `code` from this package | `POST /track` lost a burst of parallel writes after Convex's optimistic concurrency retries ran out; the event is not stored | Retry the call; it is safe to retry |
+| 500 without an `error` or `code` from this package | `POST /track` lost a burst of parallel writes after Convex's optimistic concurrency retries ran out (or another unhandled failure, such as a Convex argument-validator error); the event is not stored | Retry a conflict; it is safe to retry. Fix the input for a validator error |
 | 400 `Invalid JSON body` | `POST /track` body is not JSON | Send a JSON body |
 | 400 `Body must be a JSON object` | `POST /track` body is an array, `null` or a scalar | Send a JSON object |
 | 400 `name is required` | `POST /track` without a non-empty string `name` | Add `name` |
@@ -398,15 +398,17 @@ them as `400 { "error", "code" }`. Branch on `data.code`.
   while the raw events are retained), or on raw events older than `retentionDays`, need an
   export of the raw events (for example by paging `list`) to your own store.
 - Write throughput per `(scope, name)` is limited by the shared rows every `track` of that name
-  updates: its rollup rows and its lifetime counter, and, for calls that share one `sessionRef`,
-  that session's rate-limit bucket. Under a burst of parallel calls, some fail with an optimistic
+  updates: its rollup rows and its lifetime counter, and, for calls that share one `sessionRef` or
+  `subjectRef`, that session's rate-limit bucket and its session or subject row. Under a burst of
+  parallel calls, some fail with an optimistic
   concurrency error (`POST /track`: a 500) and the event is not stored: retry failed calls or
   queue ingest.
 - Writes accept at most 512 characters (Unicode code points) in `scope`, `name`, `subjectRef`,
   `sessionRef`, `dedupeKey`, each `dimensions` entry and a config `key` (`track`, `POST /track`,
   `configSet`, `configure`); longer values throw `STRING_TOO_LONG`. Reads and `backfill` accept
-  longer values, so rows stored earlier with them stay readable, but `track` and `configSet` for
-  those values now throw.
+  longer values, so rows stored earlier with them stay readable, but `track`, `configSet` and
+  `configure` for those values now throw. On `POST /track` a `scope` that long gets `401 API keys
+  not configured` first, because `configSet` cannot store its `apiKeys` row.
 - `track` returns `"dropped"` (no error) when sampled out, or when a `sessionRef` exceeds its
   rate limit: a token bucket per `(scope, sessionRef)` refilling 100 events per minute with
   capacity 10. The limit is fixed. Events without `sessionRef` skip the limiter.

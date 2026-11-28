@@ -80,11 +80,11 @@ takes longer on large `rollups` and `subjects` tables.
   - `configSet` with an empty `scope` or `key` (`EMPTY_STRING`), or an invalid `retentionDays`,
     `sessionIdleMs` or `sampleRate` value (`INVALID_CONFIG`): store what `configure` accepts,
     or call `configure`;
-  - `track`, `configSet` and `configure` with a capped field over 512 characters
-    (`STRING_TOO_LONG`): shorten or hash the value; rows stored earlier with longer values stay
-    readable, but `track` and `configSet` for them now throw. The capped fields are `scope`,
-    `name`, `subjectRef`, `sessionRef`, `dedupeKey`, `dimensions` entries and config keys,
-    counted in Unicode code points;
+  - `track` (and `POST /track`, which answers `400`), `configSet` and `configure` with a capped
+    field over 512 characters (`STRING_TOO_LONG`): shorten or hash the value; rows stored earlier
+    with longer values stay readable, but `track`, `configSet` and `configure` for them now throw.
+    The capped fields are `scope`, `name`, `subjectRef`, `sessionRef`, `dedupeKey`, `dimensions`
+    entries and config keys, counted in Unicode code points;
   - reads with an empty `scope`, `name`, `dimension`, `where.dim`, `funnel` step or
     `distribution` `measure`, and `backfill` with an empty `scope`, `name` or `dimensions` entry
     (`EMPTY_STRING`): pass a non-empty value;
@@ -122,9 +122,8 @@ takes longer on large `rollups` and `subjects` tables.
   concurrency error, `500` on `POST /track`, and the event is not stored; retry), that Convex's
   per-function read and time limits can end `funnel`, `retention`, `distribution` and
   `backfill` before their caps, and that a very large `list` `numItems` can hit them too. The
-  docs name the crons (`analytics:prune-events`, `analytics:close-sessions`), say the rate
-  limit is per
-  `(scope, sessionRef)`, list each method's errors, document the `scopes` table (six tables,
+  docs name the crons (`analytics:prune-events`, `analytics:close-sessions`), say the rate limit
+  is per `(scope, sessionRef)`, list each method's errors, document the `scopes` table (six tables,
   not five) and the `(scope, name)` key of the sharded counter, and add an input-error table,
   PII guidance and a statement that the component never logs event data. Web-preset examples
   spread the readonly `webDimensions` tuple (`dimensions: [...webDimensions]`) so they
@@ -132,9 +131,9 @@ takes longer on large `rollups` and `subjects` tables.
 - Package metadata: `homepage` is https://oss.vllnt.com/packages/convex-analytics.
 - Stable versions are published only from a `vX.Y.Z` tag on `main` with npm provenance; every
   push to `main` publishes a canary build under the `canary` dist-tag.
-- Internal: CI, tests, release workflow (SHA-pinned actions; privacy-guard actions pinned to
-  commit SHAs) and tooling (pnpm 10, 7-day release-age gate, dependency overrides); the
-  changelog now lives in `packages/convex-analytics/`.
+- Internal: CI (privacy-guard actions pinned to commit SHAs), tests, release workflow (SHA-pinned
+  actions) and tooling (pnpm 10, 7-day release-age gate, dependency overrides); the changelog now
+  lives in `packages/convex-analytics/`.
 
 ### Removed
 
