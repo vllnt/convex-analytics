@@ -55,8 +55,9 @@ A 201 does not imply storage: inspect `result`. With `sessionRef`, a fixed token
 `(scope, sessionRef)` refills at 100/minute with capacity 10; exhausted requests return
 `"dropped"` (not HTTP 429). Sampling also returns `"dropped"`. No `sessionRef` means no
 session rate-limit check. A `name`, ref, `dedupeKey` or `dimensions` entry over 512 characters
-(Unicode code points) returns `400` with code `STRING_TOO_LONG`; a `scope` that long has no
-`apiKeys` row (`configSet` refuses it), so it gets `401 API keys not configured` first.
+(Unicode code points) returns `400` with code `STRING_TOO_LONG`. A `scope` that long usually
+gets `401 API keys not configured` first, because `configSet` refuses to store its `apiKeys`
+row; an `apiKeys` row stored for it before 0.2.0 passes the key check, and then `400` follows.
 
 ## GET /metric
 
@@ -130,7 +131,7 @@ Mutations and queries reject clearly invalid input with a `ConvexError` whose da
 | Code                  | Raised when                                                                                       |
 | --------------------- | ------------------------------------------------------------------------------------------------- |
 | `EMPTY_STRING`        | A `scope`, `name`, ref, `dedupeKey`, dimension, funnel step, measure, or config `key` is `""`.    |
-| `STRING_TOO_LONG`     | A write gets a `scope`, `name`, ref, `dedupeKey`, dimension or config `key` over 512 characters. |
+| `STRING_TOO_LONG`     | A write gets a `scope`, `name`, ref, `dedupeKey`, dimension or config `key` over 512 characters.  |
 | `INVALID_TIMESTAMP`   | `ts`, or a range `from` / `to`, is `NaN` or infinite.                                             |
 | `INVALID_SAMPLE_RATE` | `sampleRate` is not a number from 0 to 1.                                                         |
 | `INVALID_PROP_VALUE`  | A prop is `NaN`, infinite, an object, or an array.                                                |

@@ -407,8 +407,9 @@ them as `400 { "error", "code" }`. Branch on `data.code`.
   `sessionRef`, `dedupeKey`, each `dimensions` entry and a config `key` (`track`, `POST /track`,
   `configSet`, `configure`); longer values throw `STRING_TOO_LONG`. Reads and `backfill` accept
   longer values, so rows stored earlier with them stay readable, but `track`, `configSet` and
-  `configure` for those values now throw. On `POST /track` a `scope` that long gets `401 API keys
-  not configured` first, because `configSet` cannot store its `apiKeys` row.
+  `configure` for those values now throw. On `POST /track` a `scope` that long usually gets
+  `401 API keys not configured` first, because `configSet` refuses its `apiKeys` row (a row
+  stored before 0.2.0 passes the key check, and then `400` follows).
 - `track` returns `"dropped"` (no error) when sampled out, or when a `sessionRef` exceeds its
   rate limit: a token bucket per `(scope, sessionRef)` refilling 100 events per minute with
   capacity 10. The limit is fixed. Events without `sessionRef` skip the limiter.

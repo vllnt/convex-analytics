@@ -80,7 +80,8 @@ takes longer on large `rollups` and `subjects` tables.
   - `configSet` with an empty `scope` or `key` (`EMPTY_STRING`), or an invalid `retentionDays`,
     `sessionIdleMs` or `sampleRate` value (`INVALID_CONFIG`): store what `configure` accepts,
     or call `configure`;
-  - `track` (and `POST /track`, which answers `400`), `configSet` and `configure` with a capped
+  - `track` (`POST /track` answers `400`; a long `scope` there usually gets `401` first, because
+    its `apiKeys` row cannot be stored), `configSet` and `configure` with a capped
     field over 512 characters (`STRING_TOO_LONG`): shorten or hash the value; rows stored earlier
     with longer values stay readable, but `track`, `configSet` and `configure` for them now throw.
     The capped fields are `scope`, `name`, `subjectRef`, `sessionRef`, `dedupeKey`, `dimensions`
