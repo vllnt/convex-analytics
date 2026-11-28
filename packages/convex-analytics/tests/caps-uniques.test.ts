@@ -43,6 +43,10 @@ describe("documented read cap: 10,000 subjects for uniques", () => {
     const trendTotal = (r: { trend: Array<{ uniques: number }> }) =>
       r.trend.reduce((sum, p) => sum + p.uniques, 0);
     expect(trendTotal(atCap)).toBe(10000);
+    // The read is newest first, but `trend` is returned oldest bucket first.
+    const buckets = atCap.trend.map((p) => p.bucket);
+    expect(buckets.length).toBeGreaterThan(1);
+    expect(buckets).toEqual([...buckets].sort((a, b) => a - b));
 
     // One more subject, older than all others but inside the mau window: the cut drops it.
     const oldest = TO - 20 * DAY;

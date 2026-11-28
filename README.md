@@ -462,8 +462,8 @@ them as `400 { "error", "code" }`. Branch on `data.code`.
   that end at `range.to`) stay exact as long as the cut falls before them. Each subject row is
   one distinct subject, so a cut never double-counts. With `truncated: true`, `wau`, `mau` and
   every `trend` entry are lower bounds: `trend` buckets older than the oldest subject read are
-  missing, that oldest bucket may be partial, and `dau` averages only the buckets returned.
-  Narrow the range for exact numbers.
+  missing, that oldest bucket may be partial, and `dau` averages only the buckets returned, so
+  it can be higher or lower than the full value. Narrow the range for exact numbers.
 - `distribution` reads at most 50,000 events, oldest first, then applies `where`; non-numeric
   measure values are ignored. Default `range.from` is 0.
 - `list` clamps `numItems` to 1,000: a larger value returns a 1,000-event page without an

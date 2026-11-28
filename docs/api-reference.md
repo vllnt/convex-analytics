@@ -109,7 +109,8 @@ were left out. Before 0.2.0 the body was the bare `points` array.
 | `scope`       | No       | Partition.                                   |
 
 **Response**: `{ "dau": N, "wau": N, "mau": N, "trend": [{ "bucket": N, "uniques": N }], "truncated": false }`.
-Reads at most 10,000 subjects, newest first; with `truncated: true` the counts are lower bounds.
+Reads at most 10,000 subjects, newest first; with `truncated: true`, `wau`, `mau` and `trend` are
+lower bounds and `dau` averages only the buckets returned (it can be higher or lower).
 See [`uniques`](client-sdk.md#uniques) for how each number is computed.
 
 ## Auth & errors

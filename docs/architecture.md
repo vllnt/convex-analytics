@@ -46,7 +46,8 @@ Bounded reads: `metric` (rollup path), `top` and `timeseries` read at most 10,00
 `funnel` at most 10,000 events per step, `retention` at most 10,000 subjects, and
 `distribution` at most 50,000 events. Each reads one row past its cap, so it returns
 `truncated: true` only when more rows exist. A cut `timeseries` keeps complete points for its
-oldest buckets; a cut `uniques` gives lower bounds. `list` clamps `numItems` to 1,000. The
+oldest buckets; a cut `uniques` gives lower bounds for `wau`, `mau` and `trend`, and its `dau`
+averages only the buckets read. `list` clamps `numItems` to 1,000. The
 lifetime counter path of `metric` reads a fixed number of shards and is never cut short.
 
 ## Child components

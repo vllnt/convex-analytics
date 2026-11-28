@@ -167,8 +167,8 @@ Reads at most 10,000 subjects, newest `lastSeen` first, and returns
 one distinct subject, so a cut never double-counts, and `wau` / `mau` (windows that end at
 `range.to`) stay exact while the cut falls before them. With `truncated: true`, `wau`, `mau` and
 each `trend` entry are lower bounds: `trend` buckets older than the oldest subject read are
-missing, that oldest bucket may be partial, and `dau` averages only the buckets returned.
-Narrow the range for exact numbers.
+missing, that oldest bucket may be partial, and `dau` averages only the buckets returned, so it
+can be higher or lower than the full value. Narrow the range for exact numbers.
 Errors: `EMPTY_STRING` (`scope`), `INVALID_TIMESTAMP`.
 
 ### funnel
