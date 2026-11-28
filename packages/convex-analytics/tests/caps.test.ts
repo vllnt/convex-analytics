@@ -6,7 +6,7 @@ import { initConvexTest, insertEvents } from "./test-helpers.js";
 const D = (day: number) => Date.UTC(2026, 0, day, 10, 0, 0);
 
 // The slowest seeds live in their own files (caps-distribution, caps-backfill, caps-rollups,
-// caps-list) so they run on separate test workers.
+// caps-list, caps-funnel) so they run on separate test workers.
 describe("documented read caps: funnel and retention", () => {
   it("funnel reads at most 10,000 events per step, oldest first, and flags only more", async () => {
     const t = initConvexTest();

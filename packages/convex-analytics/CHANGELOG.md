@@ -27,7 +27,8 @@ validators to match. The React hooks follow: `useMetric` returns `MetricResult`
 (`{ count, truncated }`) and `useTop` returns `TopResult` (`{ rows, truncated }`), so the host
 query you pass must return that shape. REST `GET /top` now answers `{ rows, truncated }`
 instead of a bare array: read `body.rows`. `GET /metric` keeps `name` and `count` and adds
-`truncated`; `distribution` adds `truncated` to its existing object.
+`truncated`; `distribution` adds `truncated` to its existing object, so add
+`truncated: v.boolean()` to any host `returns` validator that passes its result through.
 
 **Breaking:** the component no longer mounts the `@convex-dev/aggregate` child. The next deploy
 prints `Unmounted component analytics/aggregate` and `Unmounted component
@@ -48,7 +49,6 @@ nothing; delete that data yourself if you do not want to keep it.
   rows exist, never when exactly the cap matched. `list` clamps `numItems` to 1,000 (no error;
   the cursor keeps paging). New types `MetricResult`, `TopResult`, `FunnelResult` and
   `RetentionResult`.
-
 - The npm package now ships the user docs (`docs/*.md`), `llms.txt` and `CHANGELOG.md`, so
   `node_modules/@vllnt/convex-analytics/` holds docs that match the installed version.
   `llms.txt` links to them with relative paths.
@@ -99,6 +99,8 @@ nothing; delete that data yourself if you do not want to keep it.
 
 ### Changed
 
+- `list` returns at most 1,000 events per page: a larger `numItems` is clamped, not refused.
+  A host that reads a single page gets fewer events; keep paging with `continueCursor`.
 - Calls that now throw for input they accepted before; handle `data.code` or fix the input:
   - `track` with an empty `scope`, `name`, `subjectRef`, `sessionRef`, `dedupeKey` or
     `dimensions` entry (`EMPTY_STRING`), a `NaN` or infinite `ts` (`INVALID_TIMESTAMP`), a
@@ -172,7 +174,6 @@ nothing; delete that data yourself if you do not want to keep it.
   with it `@convex-dev/batch-worker` 0.3.3 and `convex-helpers` 0.1.128. `react` is no longer
   pulled in as a required peer for backend-only hosts. `@convex-dev/rate-limiter` still depends
   on `@convex-dev/batch-worker` 0.3.5 and `convex-helpers`.
-
 - The repository's `llms-full.txt` bundle; use `llms.txt`.
 - `dist/test.*` from the package: an unused build of `src/test.ts`. `./test` is unchanged.
 

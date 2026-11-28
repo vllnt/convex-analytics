@@ -8,7 +8,7 @@ const START = Date.UTC(2026, 0, 1);
 describe("documented page cap: list", () => {
   it("clamps numItems to 1,000 and pages through every event once", async () => {
     const t = initConvexTest();
-    // 2,500 events, three per `ts`, so page boundaries fall inside a group of equal `ts`.
+    // 2,500 events, three per `ts`: page 1 ends on a `ts` group edge, page 2 inside one.
     await t.run(async (ctx) => {
       for (let i = 0; i < 2500; i++) {
         await ctx.db.insert("events", {

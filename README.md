@@ -436,9 +436,11 @@ them as `400 { "error", "code" }`. Branch on `data.code`.
 - Capped reads tell you when they were cut short: `metric`, `top`, `funnel`, `retention` and
   `distribution` return `truncated: boolean`, which is `true` only when more rows matched than
   the cap (reaching the cap exactly is not flagged). The result then covers the oldest rows
-  read; narrow the range. REST `GET /metric` and `GET /top` return the same flag.
+  read; narrow the range. `top` without a range is the exception: it reads by value, so a cut
+  keeps the values that sort first and may undercount the last one; pass a range. REST
+  `GET /metric` and `GET /top` return the same flag.
 - `metric` (except the lifetime counter) and `top` read at most 10,000 rollup rows, oldest
-  bucket first. `metric` with a `range` or `where` reads one row per day bucket of that series.
+  bucket first (`top` without a range: in value order). `metric` with a `range` or `where` reads one row per day bucket of that series.
   `top` without range bounds reads only that dimension's rows (one per value per day); with a
   `from` or `to` it reads every dimension's rows of the buckets in range.
 - `top`: `limit` defaults to 20 and is capped at 100.
@@ -482,8 +484,8 @@ them as `400 { "error", "code" }`. Branch on `data.code`.
 - `POST /track` rejects invalid JSON and a non-object body with 400 before it checks the API
   key; the other body checks run after the key check.
 - Peer warnings: `@convex-dev/rate-limiter` 0.4.3 depends on `@convex-dev/batch-worker` 0.3.5,
-  which accepts `convex-helpers@^0.1.127`. Package managers install a recent `convex-helpers`,
-  and recent ones ask for a higher `convex` (0.1.136 asks for `^1.46.0`, 0.1.137 for `^1.49.0`),
+  which accepts `convex-helpers@^0.1.127`. Every `convex-helpers` version in that range asks
+  for `convex` 1.46 or later (0.1.127 and 0.1.136 ask for `^1.46.0`, 0.1.137 for `^1.49.0`),
   so `convex` 1.45 warns although this package's peer is `^1.45.0`.
 - Importing `@vllnt/convex-analytics/convex.config` in plain Node fails with
   `ERR_MODULE_NOT_FOUND` inside `@convex-dev/batch-worker` (a child of

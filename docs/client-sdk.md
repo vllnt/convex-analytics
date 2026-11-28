@@ -102,7 +102,9 @@ Unicode code points), `INVALID_CONFIG`, `INVALID_SAMPLE_RATE`.
 
 Reads that a cap can cut short return `truncated: boolean`: `true` means more rows or events
 matched than the cap allows, so the result covers only the oldest ones read; narrow the `range`
-when you see it. Exactly reaching a cap is not flagged. `metric`, `top`, `funnel` and
+when you see it. `top` without a range reads by value instead, so a cut keeps the values that
+sort first and may undercount the last one; pass a `range`. Exactly reaching a cap is not
+flagged. `metric`, `top`, `funnel` and
 `retention` wrap their result in an object for this; `distribution` adds the field.
 
 ### metric

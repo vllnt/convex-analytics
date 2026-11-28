@@ -67,7 +67,8 @@ The component never reads host or sibling tables. Host data enters only as opaqu
   event lands across `minute`/`hour`/`day` buckets (minute opt-in for live windows). `metric` /
   `top` / `timeseries` read the pre-aggregated rows (cost grows with matching buckets and
   values; only the unfiltered lifetime `metric` is a fixed-shard counter read); there is no
-  rollup lag.
+  rollup lag. `metric` / `top` read at most 10,000 rollup rows and `list` pages at most 1,000
+  events; every capped read returns `truncated` (caps in README "Limits and gotchas").
   `backfill` re-derives rollups from raw events when dimensions change. `funnel` /
   `distribution` are computed from raw events at query time (index-backed, bounded) and
   `retention` from `subjects` first/last-seen rows — the
