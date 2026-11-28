@@ -2,7 +2,7 @@ import { internal } from "./_generated/api.js";
 import { internalMutation } from "./_generated/server.js";
 import type { MutationCtx } from "./_generated/server.js";
 import { v } from "convex/values";
-import { granularitiesValidator } from "./validators.js";
+import { assertNonEmpty, granularitiesValidator } from "./validators.js";
 import { bucketStart, valKey } from "../shared.js";
 import type { Granularity } from "../shared.js";
 
@@ -18,7 +18,11 @@ export function guardBackfillSize(eventCount: number): void {
   }
 }
 
-/** Read a numeric config value for a scope, falling back to a default. */
+/**
+ * Read a positive numeric config value for a scope, falling back to the default. A stored value
+ * that is not a finite positive number (for example `"0"` written before `configSet` checked it)
+ * is ignored, so it can never move the prune cutoff to now or later.
+ */
 async function readNumber(
   ctx: MutationCtx,
   scope: string,
@@ -31,7 +35,7 @@ async function readNumber(
     .unique();
   if (!entry) return fallback;
   const n = Number(entry.value);
-  return Number.isFinite(n) ? n : fallback;
+  return Number.isFinite(n) && n > 0 ? n : fallback;
 }
 
 const SCOPE_BATCH = 100;
@@ -151,7 +155,13 @@ export const backfill = internalMutation({
   },
   returns: v.object({ events: v.number(), rows: v.number() }),
   handler: async (ctx, args) => {
-    const grans = args.granularities.length > 0 ? args.granularities : (["day"] as const);
+    assertNonEmpty("scope", args.scope);
+    assertNonEmpty("name", args.name);
+    for (const dim of args.dimensions) assertNonEmpty("dimensions[]", dim);
+    // Each distinct dimension / granularity counts once, however often it is listed.
+    const dimensions = [...new Set(args.dimensions)];
+    const grans: readonly Granularity[] =
+      args.granularities.length > 0 ? [...new Set(args.granularities)] : ["day"];
 
     const events = await ctx.db
       .query("events")
@@ -184,7 +194,7 @@ export const backfill = internalMutation({
       for (const gran of grans) {
         const bucket = bucketStart(e.ts, gran);
         bump(gran, bucket, TOTAL, TOTAL);
-        for (const dim of args.dimensions) {
+        for (const dim of dimensions) {
           if (Object.hasOwn(e.props, dim)) {
             bump(gran, bucket, dim, valKey(e.props[dim]!));
           }

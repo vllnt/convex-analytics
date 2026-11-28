@@ -11,7 +11,8 @@ import {
   assertFiniteTs,
   assertNonEmpty,
   assertSampleRate,
-  invalidInput,
+  assertPositiveConfig,
+  assertConfigValue,
 } from "./validators.js";
 import { bucketStart, tupleKey, valKey } from "../shared.js";
 import type { Granularity, Scalar } from "../shared.js";
@@ -106,7 +107,10 @@ export const track = mutation({
     const now = Date.now();
     const scope = args.scope;
     const ts = args.ts ?? now;
-    const grans = args.granularities.length > 0 ? args.granularities : (["day"] as const);
+    // Each distinct dimension / granularity counts once, however often it is listed.
+    const dimensions = [...new Set(args.dimensions)];
+    const grans: readonly Granularity[] =
+      args.granularities.length > 0 ? [...new Set(args.granularities)] : ["day"];
 
     if (args.sessionRef !== undefined) {
       const rl = await rateLimiter.limit(ctx, "trackEvent", {
@@ -205,7 +209,7 @@ export const track = mutation({
     for (const granularity of grans) {
       const bucket = bucketStart(ts, granularity);
       await bumpRollup(ctx, scope, args.name, granularity, bucket, TOTAL, TOTAL);
-      for (const dim of args.dimensions) {
+      for (const dim of dimensions) {
         if (Object.hasOwn(props, dim)) {
           await bumpRollup(
             ctx,
@@ -250,6 +254,7 @@ export const configSet = mutation({
   handler: async (ctx, args) => {
     assertNonEmpty("scope", args.scope);
     assertNonEmpty("key", args.key);
+    assertConfigValue(args.key, args.value);
     await ensureScope(ctx, args.scope);
     await upsertConfig(ctx, args.scope, args.key, args.value);
     return null;
@@ -267,14 +272,8 @@ export const configure = mutation({
   handler: async (ctx, args) => {
     assertNonEmpty("scope", args.scope);
     assertSampleRate(args.sampleRate);
-    for (const [field, value] of [
-      ["retentionDays", args.retentionDays],
-      ["sessionIdleMs", args.sessionIdleMs],
-    ] as const) {
-      if (value !== undefined && !(Number.isFinite(value) && value > 0)) {
-        throw invalidInput("INVALID_CONFIG", `${field} must be a positive finite number`);
-      }
-    }
+    assertPositiveConfig("retentionDays", args.retentionDays);
+    assertPositiveConfig("sessionIdleMs", args.sessionIdleMs);
     await ensureScope(ctx, args.scope);
     const entries: Array<[string, string]> = [];
     if (args.retentionDays !== undefined) {

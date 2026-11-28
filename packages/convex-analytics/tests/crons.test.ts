@@ -128,7 +128,9 @@ describe("prune", () => {
 
   it("falls back to the default when retentionDays is non-numeric, deletes nothing when fresh", async () => {
     const t = initConvexTest();
-    await t.mutation(api.mutations.configSet, { scope: "s", key: "retentionDays", value: "nope" });
+    await t.run(async (ctx) => {
+      await ctx.db.insert("config", { scope: "s", key: "retentionDays", value: "nope" });
+    });
     await t.mutation(api.mutations.track, {
       scope: "s", name: "e", ts: Date.now(), dimensions: [], granularities: ["day"],
     });

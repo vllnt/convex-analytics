@@ -147,6 +147,26 @@ export function assertSampleRate(value: number | undefined): void {
   }
 }
 
+/** Reject a config value that is not a positive finite number (`retentionDays`, `sessionIdleMs`). */
+export function assertPositiveConfig(field: string, value: number | undefined): void {
+  if (value !== undefined && !(Number.isFinite(value) && value > 0)) {
+    throw invalidInput("INVALID_CONFIG", `${field} must be a positive finite number`);
+  }
+}
+
+/**
+ * Reject a `configSet` value for a key that `configure` owns when `configure` would reject it,
+ * so the crons never read a value `configure` refuses. Other keys are stored as given.
+ */
+export function assertConfigValue(key: string, value: string): void {
+  const n = value.trim() === "" ? NaN : Number(value);
+  if (key === "retentionDays" || key === "sessionIdleMs") {
+    assertPositiveConfig(key, n);
+  } else if (key === "sampleRate" && !(n >= 0 && n <= 1)) {
+    throw invalidInput("INVALID_CONFIG", "sampleRate must be a number between 0 and 1");
+  }
+}
+
 /** Convex field names: 1-1024 printable ASCII characters, not starting with `$` (or empty). */
 const PROP_KEY = /^(?!\$)[\x20-\x7e]{0,1024}$/;
 
