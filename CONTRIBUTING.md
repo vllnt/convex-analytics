@@ -83,7 +83,7 @@ When adding features or fixing bugs, include tests that cover your change.
 Maintainers only. Every publish runs in `.github/workflows/publish.yml` with trusted
 publishing and provenance; nothing is published from a local machine.
 
-- Canary (`@canary`): every push to `main` that touches the package or its shipped docs
+- Canary (`@canary`): every push to `main`
   publishes one; you can also run the workflow manually on `main`.
 - Stable (`@latest`): merge a PR that sets `packages/convex-analytics/package.json` `version` and
   adds a matching `## [X.Y.Z]` entry to `packages/convex-analytics/CHANGELOG.md`, then push the tag

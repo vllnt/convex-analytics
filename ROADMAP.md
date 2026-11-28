@@ -70,7 +70,7 @@ bump, so the package gets dogfooded before it's blessed. Ship all build phases f
 100% E2E; the repo is **public**; `publish.yml` carries the fleet-standard **canary** job (originally
 gated on a repository variable, gate since removed; OIDC trusted publishing + `--provenance`)
 auto-publishing `0.1.0-canary.<sha>`
-on every qualifying push to `main`; npm `latest` resolves the first canary (npm requires a `latest`),
+on every push to `main`; npm `latest` resolves the first canary (npm requires a `latest`),
 the `canary` tag advances per push; **the version stays pinned at `0.1.0` — no bump past it until the
 owner cuts the first stable release** (`stable-release` below); README documents the
 generic-core-vs-web-preset split + the predefined-vs-export boundary.

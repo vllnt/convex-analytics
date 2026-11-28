@@ -96,6 +96,7 @@ export const distributionView = v.object({
 /** Stable machine-readable codes carried in `ConvexError.data.code`. */
 export type AnalyticsErrorCode =
   | "EMPTY_STRING"
+  | "STRING_TOO_LONG"
   | "INVALID_TIMESTAMP"
   | "INVALID_SAMPLE_RATE"
   | "INVALID_PROP_KEY"
@@ -117,6 +118,24 @@ export function invalidInput(
 export function assertNonEmpty(field: string, value: string | undefined): void {
   if (value === "") {
     throw invalidInput("EMPTY_STRING", `${field} must not be empty`);
+  }
+}
+
+/** Longest string a write accepts in a capped field, in characters (Unicode code points). */
+const REF_LENGTH_CAP = 512;
+
+/**
+ * Reject a string over 512 characters (Unicode code points) on a write path: `scope`, `name`,
+ * refs, `dedupeKey`, dimensions and config keys land in index keys and rollup rows.
+ * `undefined` passes. Reads and `backfill` skip this check, so rows stored earlier with a
+ * longer value stay readable.
+ */
+export function assertRefLength(field: string, value: string | undefined): void {
+  if (value !== undefined && value.length > REF_LENGTH_CAP && [...value].length > REF_LENGTH_CAP) {
+    throw invalidInput(
+      "STRING_TOO_LONG",
+      `${field} must be at most ${REF_LENGTH_CAP} characters (Unicode code points)`,
+    );
   }
 }
 

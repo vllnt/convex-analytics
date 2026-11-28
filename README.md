@@ -364,6 +364,7 @@ them as `400 { "error", "code" }`. Branch on `data.code`.
 | Error | Cause | Fix |
 | --- | --- | --- |
 | `EMPTY_STRING` | `scope`, `name`, `subjectRef`, `sessionRef`, `dedupeKey`, a `dimensions` entry, a `configSet` `key`, or a read's `dimension`, `where.dim`, `funnel` step or `distribution` `measure` is `""` (writes, reads and `backfill`) | Omit the optional field instead of passing `""`; pass a non-empty value otherwise |
+| `STRING_TOO_LONG` | A write (`track`, `POST /track`, `configSet`, `configure`) got a `scope`, `name`, `subjectRef`, `sessionRef`, `dedupeKey`, `dimensions` entry or config `key` over 512 characters (Unicode code points) | Shorten or hash the value |
 | `INVALID_TIMESTAMP` | `ts`, `range.from` or `range.to` is `NaN` or infinite (REST: a blank or non-numeric `from` / `to`) | Pass epoch milliseconds as finite numbers |
 | `INVALID_SAMPLE_RATE` | `sampleRate` is not a number from 0 to 1 | Use a value in `[0, 1]` |
 | `INVALID_PROP_KEY` | A `props` key is not printable ASCII, is over 1024 characters, or starts with `$` (checked by `POST /track`; Convex rejects such keys first on function calls) | Rename the key |
@@ -379,6 +380,7 @@ them as `400 { "error", "code" }`. Branch on `data.code`.
 | 401 `API keys not configured` | No `apiKeys` config row for the request's `scope`, or the stored value is `""` | Store keys with `configSet` for that scope |
 | 401 `Invalid API key` | The key is not in the scope's `apiKeys` list | Send a stored key or add it |
 | 500 `API keys misconfigured` | The stored `apiKeys` value is not a JSON array of strings | Store `JSON.stringify(["key"])` |
+| 500 without an `error` or `code` from this package | `POST /track` lost a burst of parallel writes after Convex's optimistic concurrency retries ran out (or another unhandled failure, such as a Convex argument-validator error); the event is not stored | Retry a conflict; it is safe to retry. Fix the input for a validator error |
 | 400 `Invalid JSON body` | `POST /track` body is not JSON | Send a JSON body |
 | 400 `Body must be a JSON object` | `POST /track` body is an array, `null` or a scalar | Send a JSON object |
 | 400 `name is required` | `POST /track` without a non-empty string `name` | Add `name` |
@@ -395,9 +397,19 @@ them as `400 { "error", "code" }`. Branch on `data.code`.
   does not replace one. Questions on props not listed in `dimensions` (unless you `backfill`
   while the raw events are retained), or on raw events older than `retentionDays`, need an
   export of the raw events (for example by paging `list`) to your own store.
-- Write throughput per `(scope, name)` is limited by the shared rollup rows every `track` of that
-  name updates. Under a burst of parallel calls, some fail with an optimistic concurrency error
-  and the event is not stored: retry failed calls or queue ingest.
+- Write throughput per `(scope, name)` is limited by the shared rows every `track` of that name
+  updates: its rollup rows and its lifetime counter, and, for calls that share one `sessionRef` or
+  `subjectRef`, that session's rate-limit bucket and its session or subject row. Under a burst of
+  parallel calls, some fail with an optimistic
+  concurrency error (`POST /track`: a 500) and the event is not stored: retry failed calls or
+  queue ingest.
+- Writes accept at most 512 characters (Unicode code points) in `scope`, `name`, `subjectRef`,
+  `sessionRef`, `dedupeKey`, each `dimensions` entry and a config `key` (`track`, `POST /track`,
+  `configSet`, `configure`); longer values throw `STRING_TOO_LONG`. Reads and `backfill` accept
+  longer values, so rows stored earlier with them stay readable, but `track`, `configSet` and
+  `configure` for those values now throw. On `POST /track` a `scope` that long usually gets
+  `401 API keys not configured` first, because `configSet` refuses its `apiKeys` row (a row
+  stored before 0.2.0 passes the key check, and then `400` follows).
 - `track` returns `"dropped"` (no error) when sampled out, or when a `sessionRef` exceeds its
   rate limit: a token bucket per `(scope, sessionRef)` refilling 100 events per minute with
   capacity 10. The limit is fixed. Events without `sessionRef` skip the limiter.
@@ -417,8 +429,9 @@ them as `400 { "error", "code" }`. Branch on `data.code`.
   `backfill` never change.
 - `top`: `limit` defaults to 20 and is capped at 100. It reads every `day` rollup row of the
   event name in the range (all dimensions), so its cost grows with the number of dimension values.
-- `metric`, `top`, `timeseries` and `uniques` collect all matching rows; very wide ranges can hit
-  Convex's per-function read limits.
+- `metric`, `top`, `timeseries` and `uniques` collect all matching rows, and `list` reads
+  `numItems` events per page; very wide ranges, or a very large `numItems` over many events, can
+  hit Convex's per-function read and time limits: narrow the range or use a smaller `numItems`.
 - `funnel` reads at most 10,000 events per step, oldest first, and skips events without
   `subjectRef`. Default range: the 30 days before `range.to` (or now).
 - `retention` reads at most 10,000 subjects and caps `periods` at 30. A subject counts only in
