@@ -60,6 +60,10 @@ describe("web preset — parseUserAgent", () => {
     expect(parseUserAgent("nonsense").os).toBe("Other");
   });
 
+  it("treats an unrecognised user agent as a desktop device", () => {
+    expect(parseUserAgent("nonsense").device).toBe("desktop");
+  });
+
   it("buckets devices", () => {
     expect(parseUserAgent(BOT).device).toBe("bot");
     expect(parseUserAgent(IPHONE).device).toBe("mobile");

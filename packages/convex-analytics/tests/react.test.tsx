@@ -106,4 +106,27 @@ describe("react hooks — arg passing + reactive return", () => {
     renderHook(() => useMetric(metricRef, "skip"));
     expect(calls[0]!.args).toEqual(["skip"]);
   });
+
+  it("useTop, useTimeseries and useUniques return undefined while loading", () => {
+    expect(renderHook(() => useTop(topRef, { name: "x", dimension: "d" })).result.current)
+      .toBeUndefined();
+    expect(
+      renderHook(() => useTimeseries(timeseriesRef, { name: "x", granularity: "day", range: {} }))
+        .result.current,
+    ).toBeUndefined();
+    expect(
+      renderHook(() => useUniques(uniquesRef, { range: {}, granularity: "day" })).result.current,
+    ).toBeUndefined();
+  });
+
+  it("useTop, useTimeseries and useUniques pass 'skip' through", () => {
+    renderHook(() => useTop(topRef, "skip"));
+    renderHook(() => useTimeseries(timeseriesRef, "skip"));
+    renderHook(() => useUniques(uniquesRef, "skip"));
+    expect(calls).toEqual([
+      { ref: topRef, args: ["skip"] },
+      { ref: timeseriesRef, args: ["skip"] },
+      { ref: uniquesRef, args: ["skip"] },
+    ]);
+  });
 });

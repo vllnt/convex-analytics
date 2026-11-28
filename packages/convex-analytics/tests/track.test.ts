@@ -208,6 +208,48 @@ describe("track — rollup-on-write", () => {
     expect(dropped).toBeGreaterThan(0);
   });
 
+  it("allows exactly 10 quick events per (scope, sessionRef), then drops", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(DAY);
+      const t = initConvexTest();
+      const send = (scope: string) =>
+        t.mutation(api.mutations.track, {
+          scope, name: "e", sessionRef: "same", ts: DAY, dimensions: [], granularities: ["day"],
+        });
+      const results: string[] = [];
+      for (let i = 0; i < 11; i++) results.push(await send("a"));
+      expect(results).toEqual([...Array<string>(10).fill("tracked"), "dropped"]);
+      expect(await send("b")).toBe("tracked");
+      expect(await t.query(api.queries.metric, { scope: "a", name: "e" })).toBe(10);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("never rate-limits events without a sessionRef", async () => {
+    vi.useFakeTimers();
+    try {
+      vi.setSystemTime(DAY);
+      const t = initConvexTest();
+      for (let i = 0; i < 20; i++) {
+        expect(await t.mutation(api.mutations.track, {
+          scope: "s", name: "e", ts: DAY, dimensions: [], granularities: ["day"],
+        })).toBe("tracked");
+      }
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("treats the same dedupeKey in another scope as a new event", async () => {
+    const t = initConvexTest();
+    const args = { name: "e", dedupeKey: "k1", ts: DAY, dimensions: [], granularities: [] as [] };
+    expect(await t.mutation(api.mutations.track, { ...args, scope: "a" })).toBe("tracked");
+    expect(await t.mutation(api.mutations.track, { ...args, scope: "b" })).toBe("tracked");
+    expect(await t.mutation(api.mutations.track, { ...args, scope: "a" })).toBe("duplicate");
+  });
+
   it("rolls up boolean/number/null scalar prop values via valKey", async () => {
     const t = initConvexTest();
     await t.mutation(api.mutations.track, {
