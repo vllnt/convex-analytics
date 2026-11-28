@@ -52,7 +52,8 @@
     "CHANGELOG.md",
     "llms.txt",
     "!src/**/*.test.*",
-    "!src/**/*.spec.*"
+    "!src/**/*.spec.*",
+    "!dist/test.*"
   ],
   "scripts": {
     "build": "rm -rf dist docs && tsc && cp ../../README.md ../../LICENSE ../../llms.txt ./ && cp -R ../../docs ./docs",

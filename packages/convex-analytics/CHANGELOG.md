@@ -134,11 +134,12 @@ takes longer on large `rollups` and `subjects` tables.
   push to `main` publishes a canary build under the `canary` dist-tag.
 - Internal: CI (privacy-guard actions pinned to commit SHAs), tests, release workflow (SHA-pinned
   actions) and tooling (pnpm 10, 7-day release-age gate, dependency overrides); the changelog now
-  lives in `packages/convex-analytics/`.
+  lives in `packages/convex-analytics/`; pnpm through Corepack, no install-time `npx` download.
 
 ### Removed
 
 - The repository's `llms-full.txt` bundle; use `llms.txt`.
+- `dist/test.*` from the package: an unused build of `src/test.ts`. `./test` is unchanged.
 
 ### Security
 
