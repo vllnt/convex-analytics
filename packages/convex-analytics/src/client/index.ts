@@ -13,7 +13,7 @@ import type {
   TrackResult,
   MetricResult,
   TopResult,
-  TimeseriesPoint,
+  TimeseriesResult,
   UniquesView,
   FunnelResult,
   RetentionResult,
@@ -32,6 +32,7 @@ export type {
   TopRow,
   TopResult,
   TimeseriesPoint,
+  TimeseriesResult,
   UniquesView,
   FunnelStep,
   FunnelResult,
@@ -170,26 +171,33 @@ export class AnalyticsClient<TProps extends Props = Props> {
     } as never)) as TopResult;
   }
 
-  /** Per-bucket counts at one granularity; only buckets with events are returned. */
+  /**
+   * Per-bucket counts at one granularity as `{ points, truncated }`; only buckets with events are
+   * returned. Reads at most 10000 rollup rows (one per bucket), oldest first; `truncated` is `true`
+   * when newer buckets are left out (the points returned are complete).
+   */
   async timeseries(
     ctx: QueryCtx,
     name: string,
     opts: { granularity: Granularity; range: Range; where?: Where; scope?: string },
-  ): Promise<TimeseriesPoint[]> {
+  ): Promise<TimeseriesResult> {
     return (await ctx.runQuery(this.component.queries.timeseries as never, {
       scope: opts.scope ?? this.scope,
       name,
       granularity: opts.granularity,
       range: opts.range,
       where: opts.where,
-    } as never)) as TimeseriesPoint[];
+    } as never)) as TimeseriesResult;
   }
 
   /**
    * Distinct-subject counts from each subject's last-seen time, among subjects last seen inside
    * `range`: `wau` / `mau` count those last seen within 7 / 30 days before `range.to`; `dau` is the
    * rounded mean of the `trend` buckets, one per `granularity` bucket that has a subject (per hour
-   * with `"hour"`); empty buckets are left out of `trend` and of the mean.
+   * with `"hour"`); empty buckets are left out of `trend` and of the mean. Reads at most 10000
+   * subjects, newest last-seen first; `truncated` is `true` when more match. Then `wau`, `mau` and
+   * `trend` are lower bounds (older trend buckets are missing, the oldest one returned may be
+   * partial) and `dau` averages only the buckets returned.
    */
   async uniques(
     ctx: QueryCtx,

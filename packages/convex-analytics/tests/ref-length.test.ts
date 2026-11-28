@@ -135,7 +135,7 @@ describe("rows stored earlier with values over 512 characters", () => {
   it("timeseries reads them", async () => {
     const t = await legacy();
     expect(
-      await t.query(api.queries.timeseries, { scope: "s", name: NAME, granularity: "day", range }),
+      (await t.query(api.queries.timeseries, { scope: "s", name: NAME, granularity: "day", range })).points,
     ).toEqual([{ bucket: Date.UTC(2026, 0, 10), count: 1 }]);
   });
 

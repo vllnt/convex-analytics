@@ -41,8 +41,8 @@ describe("track — rollup-on-write", () => {
       granularity: "hour",
       range: {},
     });
-    expect(hourly).toHaveLength(1);
-    expect(hourly[0]!.count).toBe(1);
+    expect(hourly.points).toHaveLength(1);
+    expect(hourly.points[0]!.count).toBe(1);
   });
 
   it("defaults ts to now, props to {}, granularities to [day] when empty", async () => {

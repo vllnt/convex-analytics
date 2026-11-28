@@ -49,7 +49,7 @@ describe("AnalyticsClient", () => {
     const ts = await t.run(async (ctx) =>
       analytics.timeseries(ctx, "e", { granularity: "day", range: {} }),
     );
-    expect(ts).toHaveLength(1);
+    expect(ts.points).toHaveLength(1);
   });
 
   it("track honors a per-call scope override and a sampleRate from config", async () => {
@@ -88,12 +88,13 @@ describe("AnalyticsClient", () => {
     const ts = await t.run(async (ctx) =>
       analytics.timeseries(ctx, "visit", { granularity: "day", range: {} }),
     );
-    expect(ts).toHaveLength(1);
+    expect(ts).toEqual({ points: [{ bucket: Date.UTC(2026, 0, 1), count: 1 }], truncated: false });
 
     const u = await t.run(async (ctx) =>
       analytics.uniques(ctx, { range: { from: D(1), to: D(3) }, granularity: "day" }),
     );
     expect(u.mau).toBe(1);
+    expect(u.truncated).toBe(false);
 
     const f = await t.run(async (ctx) =>
       analytics.funnel(ctx, ["visit", "buy"], { range: { from: D(1), to: D(3) } }),

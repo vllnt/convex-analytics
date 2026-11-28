@@ -23,9 +23,9 @@ describe("repeated dimensions and granularities count once", () => {
     expect((await t.query(api.queries.top, { scope: "s", name: "e", dimension: "plan" })).rows)
       .toEqual([{ value: "pro", count: 1 }]);
     expect(
-      await t.query(api.queries.timeseries, {
+      (await t.query(api.queries.timeseries, {
         scope: "s", name: "e", granularity: "hour", range: {},
-      }),
+      })).points,
     ).toEqual([{ bucket: Date.UTC(2026, 0, 1, 10), count: 1 }]);
   });
 

@@ -38,7 +38,7 @@ describe("track input validation", () => {
         granularity: "day",
         range: {},
       }),
-    ).toEqual([]);
+    ).toEqual({ points: [], truncated: false });
   });
 
   it.each([
@@ -250,7 +250,7 @@ describe("range reads only load the requested buckets", () => {
       granularity: "day",
       range: { to: D(2) },
     });
-    expect(points.map((p) => p.count)).toEqual([1, 1]);
+    expect(points.points.map((p) => p.count)).toEqual([1, 1]);
     const uniques = await t.query(api.queries.uniques, {
       scope: "s",
       granularity: "day",

@@ -40,9 +40,9 @@ describe("write path cost", () => {
     ).toBe(2);
     expect((await t.query(api.queries.metric, { scope: "s", name: "e", range })).count).toBe(4);
     expect(
-      await t.query(api.queries.timeseries, {
+      (await t.query(api.queries.timeseries, {
         scope: "s", name: "e", granularity: "day", range, where: { dim: "region", val: "eu" },
-      }),
+      })).points,
     ).toEqual([{ bucket: Date.UTC(2026, 0, 15), count: 4 }]);
   });
 });
