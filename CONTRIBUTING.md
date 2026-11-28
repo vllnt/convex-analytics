@@ -5,13 +5,14 @@ Thanks for your interest in contributing! This guide covers the setup, conventio
 ## Prerequisites
 
 - **Node.js** 20+
-- **pnpm** 10 (the `packageManager` field pins the exact version)
+- **pnpm** 10 (the `packageManager` field pins the exact version; `corepack enable` provides it)
 
 ## Setup
 
 ```bash
 git clone https://github.com/bntvllnt/convex-analytics.git
 cd convex-analytics
+corepack enable
 pnpm install
 pnpm build
 pnpm test
