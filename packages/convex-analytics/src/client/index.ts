@@ -285,13 +285,17 @@ export class AnalyticsClient<TProps extends Props = Props> {
 
   /**
    * Store `retentionDays` and `sessionIdleMs` for the scope so the prune and close-sessions crons
-   * use them. Omitted options fall back to the constructor config. `sampleRate` is stored too,
-   * but nothing reads it: `track` uses the client's `sampleRate`.
+   * use them. Omitted options fall back to the constructor config. The `sampleRate` option is
+   * deprecated (see below): `track` uses the client's `sampleRate`.
    */
   async configure(
     ctx: MutationCtx,
     opts: {
       retentionDays?: number;
+      /**
+       * @deprecated Stored but ignored; will be removed or applied in a future major. `track`
+       * samples with the `sampleRate` passed to the `AnalyticsClient` constructor.
+       */
       sampleRate?: number;
       sessionIdleMs?: number;
       scope?: string;

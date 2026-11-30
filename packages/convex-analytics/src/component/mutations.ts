@@ -272,6 +272,7 @@ export const configure = mutation({
   args: {
     scope: v.string(),
     retentionDays: v.optional(v.number()),
+    // Deprecated: stored but ignored; will be removed or applied in a future major.
     sampleRate: v.optional(v.number()),
     sessionIdleMs: v.optional(v.number()),
   },
