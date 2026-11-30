@@ -5,18 +5,21 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.2.1] - 2026-11-30
 
 ### Fixed
 
 - `distribution` reads at most 30,000 events (was 50,000), so a large range returns `truncated: true` instead of failing on Convex's 32,000-document read limit.
-- `funnel` reads at most 30,000 events in total, shared between its distinct step names (still at most 10,000 per step), so a funnel of 4 or more steps returns `truncated: true` instead of failing on Convex's read limit.
-- `backfill` reads at most 30,000 events (was 50,000) and throws a new documented error, before changing anything, when its rollup deletes plus inserts would pass 15,000 rows, instead of failing on Convex's read or write limits.
-- `prune` now also deletes closed sessions whose last event is older than `retentionDays`; before, session rows were kept forever.
+- `funnel` reads each distinct step name once, at most 30,000 events in total shared equally between them: 10,000 per step with 2 names, 9,999 with 3, 7,499 with 4. Before, every step read up to 10,000 events, so a funnel of 4 or more steps could fail on Convex's 32,000-document read limit; now it returns `truncated: true`. From 3 distinct step names each step reads fewer than 10,000 events, so it can be `truncated` earlier than on 0.2.0.
+- `backfill` reads at most 30,000 events (was 50,000), so a name with 30,001 to 50,000 retained events now throws `backfill requires at most 30000 retained events; existing rollups were preserved`. It also throws a new plain `Error`, `backfill would read or write too many rollup rows for one mutation; existing rollups were preserved`, before changing anything, when the rollup rows it deletes plus inserts would pass 15,000 or the events plus existing rollup rows would pass 30,000 reads, instead of failing on Convex's read or write limits.
+- `prune` now also deletes closed sessions whose last event is older than `retentionDays`; before, session rows were kept forever. A `sessionRef` seen again after that starts a new session with `seq` 0.
 - `backfill` no longer merges two rollup rows when a dimension name or value contains `|`.
 - `funnel` no longer counts one event for two steps when a step name repeats (for example `view` then `view`).
 - Docs: rollup buckets and range rounding use UTC day, hour and minute boundaries.
-- Privacy check: same result on macOS as on Linux (unsupported pattern forms are refused instead of silently missing); scripts run on macOS bash 3.2; CI fails red on an invalid private-pattern secret line.
+
+### Changed
+
+- Internal: privacy check gives the same result on macOS as on Linux (unsupported pattern forms are refused instead of silently missing); scripts run on macOS bash 3.2; CI fails red on an invalid private-pattern secret line.
 
 ### Deprecated
 
