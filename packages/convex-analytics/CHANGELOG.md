@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `funnel` no longer counts one event for two steps when a step name repeats (for example `view` then `view`).
 - Docs: rollup buckets and range rounding use UTC day, hour and minute boundaries.
 
+### Deprecated
+
+- `configure`'s `sampleRate` option: it is stored but ignored (`track` uses the client's `sampleRate`), and it will be removed or applied in a future major. It is marked `@deprecated` in the types; behavior is unchanged.
+
 ## [0.2.0] - 2026-11-29
 
 **Breaking:** this release changes behaviour for invalid input: calls that `0.1.0` accepted with

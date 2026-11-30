@@ -117,7 +117,7 @@ visit each scope.
 ## config
 
 Config keyed by `(scope, key)`; values are strings. `client.configure(ctx, { ... })` writes
-`retentionDays`, `sessionIdleMs` (read by the crons) and `sampleRate` (stored, not read). The
+`retentionDays`, `sessionIdleMs` (read by the crons) and `sampleRate` (deprecated: stored but ignored). The
 component mutation `configSet` writes any key, including the REST `apiKeys` array (JSON string).
 
 | Field   | Type   | Description                                                             |

@@ -95,8 +95,9 @@ configure(ctx, opts?: { retentionDays?: number; sampleRate?: number; sessionIdle
 
 Stores `retentionDays` and `sessionIdleMs` in the `config` table for the scope, where the
 `prune` and `closeSessions` crons read them. An omitted option falls back to the constructor
-config; an option missing from both is not written. `sampleRate` is stored too, but nothing
-reads it. Errors: `EMPTY_STRING`, `STRING_TOO_LONG` (a `scope` over 512 characters, counted in
+config; an option missing from both is not written. `sampleRate` is deprecated: stored but
+ignored (`track` uses the client's `sampleRate`); it will be removed or applied in a future
+major. Errors: `EMPTY_STRING`, `STRING_TOO_LONG` (a `scope` over 512 characters, counted in
 Unicode code points), `INVALID_CONFIG`, `INVALID_SAMPLE_RATE`.
 
 ## Queries

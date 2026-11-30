@@ -90,7 +90,7 @@ Full reference: [docs/client-sdk.md](docs/client-sdk.md) (main entry, `./convex.
 | [`retention(ctx, opts)`](docs/client-sdk.md#retention) | `AnalyticsClient` method, query | `{ cohorts, truncated }`: cohorts by first-seen bucket, from at most 10,000 subjects |
 | [`distribution(ctx, name, measure, opts)`](docs/client-sdk.md#distribution) | `AnalyticsClient` method, query | Histogram of a numeric prop, with `truncated`, from at most 30,000 events |
 | [`list(ctx, name, paginationOpts, opts?)`](docs/client-sdk.md#list) | `AnalyticsClient` method, query | One page of raw events, newest first; `numItems` clamped to 1,000 |
-| [`configure(ctx, opts?)`](docs/client-sdk.md#configure) | `AnalyticsClient` method, mutation | Store `retentionDays` / `sessionIdleMs` for the crons |
+| [`configure(ctx, opts?)`](docs/client-sdk.md#configure) | `AnalyticsClient` method, mutation | Store `retentionDays` / `sessionIdleMs` for the crons (its `sampleRate` option is deprecated and ignored) |
 | [`AnalyticsConfig`](docs/client-sdk.md#analyticsconfig) | `@vllnt/convex-analytics` (type) | Constructor options |
 | [`TrackOpts`](docs/client-sdk.md#trackopts) | `@vllnt/convex-analytics` (type) | Options of `track` |
 | [`TrackResult`](docs/client-sdk.md#trackresult) | `@vllnt/convex-analytics` (type) | `"tracked" \| "dropped" \| "duplicate"` |
@@ -472,8 +472,9 @@ them as `400 { "error", "code" }`. Branch on `data.code`.
 - `list` clamps `numItems` to 1,000: a larger value returns a 1,000-event page without an
   error, and `continueCursor` continues from there.
 - `retentionDays` (default 90) and `sessionIdleMs` (default 30 minutes) take effect only after
-  `configure`; until then the crons use the defaults. `configure` also stores `sampleRate`,
-  but nothing reads it: `track` uses the client's `sampleRate`. `configSet` accepts only values
+  `configure`; until then the crons use the defaults. `configure`'s `sampleRate` option is
+  deprecated: stored but ignored (`track` uses the client's `sampleRate`); it will be removed
+  or applied in a future major. `configSet` accepts only values
   `configure` accepts for these three keys, and the crons ignore a stored value that is not a
   positive finite number.
 - `dedupeKey` matches only retained raw events: after `prune` deletes the first event, the same
