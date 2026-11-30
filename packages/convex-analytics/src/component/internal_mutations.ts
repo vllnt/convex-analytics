@@ -3,7 +3,7 @@ import { internalMutation } from "./_generated/server.js";
 import type { MutationCtx } from "./_generated/server.js";
 import { v } from "convex/values";
 import { assertNonEmpty, granularitiesValidator } from "./validators.js";
-import { bucketStart, valKey } from "../shared.js";
+import { bucketStart, tupleKey, valKey } from "../shared.js";
 import type { Granularity } from "../shared.js";
 
 const MAINTENANCE_CAP = 500;
@@ -11,10 +11,17 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 const DEFAULT_RETENTION_DAYS = 90;
 const DEFAULT_SESSION_IDLE_MS = 30 * 60 * 1000;
 const TOTAL = "";
+/**
+ * Most documents one `backfill` reads (events, then existing rollup rows), below Convex's
+ * 32,000-document read limit.
+ */
+const BACKFILL_READ_CAP = 30000;
+/** Most rollup rows one `backfill` deletes and inserts, below Convex's 16,000-document write limit. */
+const BACKFILL_WRITE_CAP = 15000;
 
 export function guardBackfillSize(eventCount: number): void {
-  if (eventCount > 50000) {
-    throw new Error("backfill requires at most 50000 retained events; existing rollups were preserved");
+  if (eventCount > BACKFILL_READ_CAP) {
+    throw new Error("backfill requires at most 30000 retained events; existing rollups were preserved");
   }
 }
 
@@ -40,7 +47,10 @@ async function readNumber(
 
 const SCOPE_BATCH = 100;
 
-/** Delete raw events past `retentionDays` for a scope. Never deletes rollups (only `backfill` does). Idempotent. */
+/**
+ * Delete raw events past `retentionDays` for a scope, and closed sessions whose last event is
+ * past it. Never deletes rollups (only `backfill` does). Idempotent.
+ */
 export const prune = internalMutation({
   args: { scope: v.optional(v.string()), afterScope: v.optional(v.string()) },
   returns: v.object({ deleted: v.number() }),
@@ -78,8 +88,18 @@ export const prune = internalMutation({
       .query("events")
       .withIndex("by_scope_ts", (q) => q.eq("scope", args.scope!).lt("ts", cutoff))
       .take(MAINTENANCE_CAP);
-    await Promise.all(stale.map((event) => ctx.db.delete("events", event._id)));
-    if (stale.length === MAINTENANCE_CAP) {
+    // A closed session has `endTs === lastTs` (closeSessions sets it; track reopens it).
+    const staleSessions = await ctx.db
+      .query("sessions")
+      .withIndex("by_scope_endTs_lastTs", (q) =>
+        q.eq("scope", args.scope!).gte("endTs", -Infinity).lt("endTs", cutoff),
+      )
+      .take(MAINTENANCE_CAP);
+    await Promise.all([
+      ...stale.map((event) => ctx.db.delete("events", event._id)),
+      ...staleSessions.map((session) => ctx.db.delete("sessions", session._id)),
+    ]);
+    if (stale.length === MAINTENANCE_CAP || staleSessions.length === MAINTENANCE_CAP) {
       await ctx.scheduler.runAfter(0, internal.internal_mutations.prune, {
         scope: args.scope,
       });
@@ -145,6 +165,8 @@ export const closeSessions = internalMutation({
 /**
  * Re-derive rollups from raw events for a `(scope, name)`. Idempotent: deletes
  * existing rollup rows for the name, then recomputes from the retained raw events.
+ * Reads at most `BACKFILL_READ_CAP` documents and writes at most `BACKFILL_WRITE_CAP` rollup rows;
+ * when either would be passed it throws before changing anything.
  */
 export const backfill = internalMutation({
   args: {
@@ -168,16 +190,8 @@ export const backfill = internalMutation({
       .withIndex("by_scope_name_ts", (q) =>
         q.eq("scope", args.scope).eq("name", args.name),
       )
-      .take(50001);
+      .take(BACKFILL_READ_CAP + 1);
     guardBackfillSize(events.length);
-
-    const existing = await ctx.db
-      .query("rollups")
-      .withIndex("by_scope_name_gran_dim_val_bucket", (q) =>
-        q.eq("scope", args.scope).eq("name", args.name),
-      )
-      .collect();
-    await Promise.all(existing.map((r) => ctx.db.delete("rollups", r._id)));
 
     const counts = new Map<string, number>();
     const meta = new Map<
@@ -185,7 +199,7 @@ export const backfill = internalMutation({
       { gran: Granularity; bucket: number; dim: string; val: string }
     >();
     const bump = (gran: Granularity, bucket: number, dim: string, val: string): void => {
-      const k = `${gran}|${bucket}|${dim}|${val}`;
+      const k = tupleKey(gran, String(bucket), dim, val);
       counts.set(k, (counts.get(k) ?? 0) + 1);
       if (!meta.has(k)) meta.set(k, { gran, bucket, dim, val });
     };
@@ -201,6 +215,24 @@ export const backfill = internalMutation({
         }
       }
     }
+
+    // Existing rows are read and deleted, new rows inserted: keep both inside the caps.
+    const budget = Math.min(
+      BACKFILL_WRITE_CAP - counts.size,
+      BACKFILL_READ_CAP - events.length,
+    );
+    const existing = await ctx.db
+      .query("rollups")
+      .withIndex("by_scope_name_gran_dim_val_bucket", (q) =>
+        q.eq("scope", args.scope).eq("name", args.name),
+      )
+      .take(Math.max(budget, 0) + 1);
+    if (existing.length > budget) {
+      throw new Error(
+        "backfill would read or write too many rollup rows for one mutation; existing rollups were preserved",
+      );
+    }
+    await Promise.all(existing.map((r) => ctx.db.delete("rollups", r._id)));
 
     await Promise.all(
       [...counts].map(([k, count]) => {

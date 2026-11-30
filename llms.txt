@@ -8,8 +8,8 @@ Mount it with `app.use()` and call it from your Convex functions through `Analyt
 read retained raw events, `uniques` and `retention` read per-subject first/last-seen rows, and
 `list` pages raw events. Reads are bounded: `metric` (except the unfiltered lifetime counter),
 `top` and `timeseries` read at most 10,000 rollup rows, `uniques` 10,000 subjects (newest
-first; when cut, `wau`, `mau` and `trend` are lower bounds), `funnel` 10,000 events per step,
-`retention` 10,000 subjects, `distribution` 50,000 events, and each returns `truncated: boolean`
+first; when cut, `wau`, `mau` and `trend` are lower bounds), `funnel` 10,000 events per step
+(30,000 in total), `retention` 10,000 subjects, `distribution` 30,000 events, and each returns `truncated: boolean`
 (`metric` → `{ count, truncated }`, `top` → `{ rows, truncated }`, `timeseries` →
 `{ points, truncated }`, `funnel` → `{ steps, truncated }`, `retention` →
 `{ cohorts, truncated }`; `uniques` and `distribution` add it to their objects); `list` clamps `numItems` to 1,000. Subjects, sessions and props are opaque host data; the component reads

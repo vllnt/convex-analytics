@@ -86,9 +86,9 @@ Full reference: [docs/client-sdk.md](docs/client-sdk.md) (main entry, `./convex.
 | [`top(ctx, name, dimension, opts?)`](docs/client-sdk.md#top) | `AnalyticsClient` method, query | `{ rows, truncated }`: values of one dimension ranked by count, from at most 10,000 rollup rows |
 | [`timeseries(ctx, name, opts)`](docs/client-sdk.md#timeseries) | `AnalyticsClient` method, query | `{ points, truncated }`: counts per minute, hour or day bucket, from at most 10,000 rollup rows (one per bucket), oldest first |
 | [`uniques(ctx, opts)`](docs/client-sdk.md#uniques) | `AnalyticsClient` method, query | Distinct subjects: `{ dau, wau, mau, trend, truncated }`, from at most 10,000 subjects, newest first |
-| [`funnel(ctx, steps, opts)`](docs/client-sdk.md#funnel) | `AnalyticsClient` method, query | `{ steps, truncated }`: ordered step conversion per `subjectRef`, at most 10,000 events per step |
+| [`funnel(ctx, steps, opts)`](docs/client-sdk.md#funnel) | `AnalyticsClient` method, query | `{ steps, truncated }`: ordered step conversion per `subjectRef`, at most 10,000 events per step and 30,000 in total |
 | [`retention(ctx, opts)`](docs/client-sdk.md#retention) | `AnalyticsClient` method, query | `{ cohorts, truncated }`: cohorts by first-seen bucket, from at most 10,000 subjects |
-| [`distribution(ctx, name, measure, opts)`](docs/client-sdk.md#distribution) | `AnalyticsClient` method, query | Histogram of a numeric prop, with `truncated`, from at most 50,000 events |
+| [`distribution(ctx, name, measure, opts)`](docs/client-sdk.md#distribution) | `AnalyticsClient` method, query | Histogram of a numeric prop, with `truncated`, from at most 30,000 events |
 | [`list(ctx, name, paginationOpts, opts?)`](docs/client-sdk.md#list) | `AnalyticsClient` method, query | One page of raw events, newest first; `numItems` clamped to 1,000 |
 | [`configure(ctx, opts?)`](docs/client-sdk.md#configure) | `AnalyticsClient` method, mutation | Store `retentionDays` / `sessionIdleMs` for the crons |
 | [`AnalyticsConfig`](docs/client-sdk.md#analyticsconfig) | `@vllnt/convex-analytics` (type) | Constructor options |
@@ -381,7 +381,8 @@ them as `400 { "error", "code" }`. Branch on `data.code`.
 | `INVALID_BUCKETS` | A `distribution` bucket bound is `NaN` or infinite | Pass finite numbers |
 | `INVALID_CONFIG` | `retentionDays` or `sessionIdleMs` passed to `configure` or `configSet` is not a positive finite number, or a `configSet` `sampleRate` is not a number from 0 to 1 | Pass a number above 0 (`sampleRate`: from 0 to 1) |
 | `Funnel requires at least 2 steps` | `funnel` got fewer than 2 steps (a plain `Error`, not a `ConvexError`) | Pass 2 or more event names |
-| `backfill requires at most 50000 retained events; existing rollups were preserved` | `backfill` found more than 50,000 raw events for the name (plain `Error`) | Wait for `prune` to remove old events or lower `retentionDays`, then retry |
+| `backfill requires at most 30000 retained events; existing rollups were preserved` | `backfill` found more than 30,000 raw events for the name (plain `Error`) | Wait for `prune` to remove old events or lower `retentionDays`, then retry |
+| `backfill would read or write too many rollup rows for one mutation; existing rollups were preserved` | The existing rollup rows to delete plus the new rows to write pass 15,000, or the events plus existing rows pass 30,000 reads (plain `Error`) | Backfill fewer `granularities` or `dimensions`, or wait for `prune` to remove old events, then retry |
 | Convex argument validation error | An argument does not match the function validator, for example a nested `props` value or an unknown granularity | Match the types in [docs/client-sdk.md](docs/client-sdk.md) |
 | 401 `Missing x-api-key header` | REST request without `x-api-key` | Send the header |
 | 401 `API keys not configured` | No `apiKeys` config row for the request's `scope`, or the stored value is `""` | Store keys with `configSet` for that scope |
@@ -448,8 +449,10 @@ them as `400 { "error", "code" }`. Branch on `data.code`.
   `top` without range bounds reads only that dimension's rows (one per value per day); with a
   `from` or `to` it reads every dimension's rows of the buckets in range.
 - `top`: `limit` defaults to 20 and is capped at 100.
-- `funnel` reads at most 10,000 events per step, oldest first, and skips events without
-  `subjectRef`. Default range: the 30 days before `range.to` (or now).
+- `funnel` reads at most 10,000 events per step and 30,000 events in total, oldest first, and
+  skips events without `subjectRef`. Each distinct step name is read once and gets an equal share
+  of the total (a 4-step funnel reads at most 7,499 events per step). A repeated step name needs
+  a later event each time. Default range: the 30 days before `range.to` (or now).
 - `retention` reads at most 10,000 subjects and caps `periods` at 30. A subject counts only in
   the period of its last event, not in every period it returned.
 - `uniques` counts each subject once, at its last event, among subjects last seen inside
@@ -464,7 +467,7 @@ them as `400 { "error", "code" }`. Branch on `data.code`.
   every `trend` entry are lower bounds: `trend` buckets older than the oldest subject read are
   missing, that oldest bucket may be partial, and `dau` averages only the buckets returned, so
   it can be higher or lower than the full value. Narrow the range for exact numbers.
-- `distribution` reads at most 50,000 events, oldest first, then applies `where`; non-numeric
+- `distribution` reads at most 30,000 events, oldest first, then applies `where`; non-numeric
   measure values are ignored. Default `range.from` is 0.
 - `list` clamps `numItems` to 1,000: a larger value returns a 1,000-event page without an
   error, and `continueCursor` continues from there.
@@ -478,11 +481,20 @@ them as `400 { "error", "code" }`. Branch on `data.code`.
 - `prune` (cron `analytics:prune-events`) runs every 24 hours and `closeSessions` (cron
   `analytics:close-sessions`) every 30 minutes; each deletes or closes at
   most 500 rows per run and reschedules itself, and they page through scopes 100 at a time.
-- `backfill` reads at most 50,001 events and throws if there are more than 50,000.
+  `prune` also deletes closed sessions whose last event is older than `retentionDays`, so a
+  `sessionRef` seen again after that starts a new session with `seq` 0.
+- `backfill` reads at most 30,001 events and throws if there are more than 30,000. It also
+  throws, before changing anything, when the old rollup rows it deletes plus the new rows it
+  writes pass 15,000, or the events plus the old rows pass 30,000 reads, so it stays inside
+  Convex's per-mutation limits.
 - The `metric`, `top`, `timeseries`, `uniques`, `funnel`, `retention`, `distribution` and
   `backfill` caps are upper bounds: Convex's own per-function limits on documents read and execution time can end the call
-  earlier (a `funnel` reads up to 10,000 events per step, and 50,000 `distribution` events can
-  exceed them), so narrow the range (or, for `backfill`, the retained events) when a call fails.
+  earlier (the document caps stay under Convex's 32,000-document read limit, but large `props`
+  can still pass its 16 MiB read limit), so narrow the range (or, for `backfill`, the retained
+  events) when a call fails.
+- `minute`, `hour` and `day` buckets, and range bounds rounded to them, use UTC epoch
+  boundaries (a `day` bucket starts at 00:00 UTC). A host in another time zone that wants its
+  own local days must pass UTC-aligned ranges and shift results itself.
 - REST routes exist only when the component is mounted with `httpPrefix` (it must start with
   `/`). `GET /metric` ignores `dim` without `val` (and the reverse). `POST /track` ignores a
   `ts`, `subjectRef`, `sessionRef`, `dedupeKey` or `sampleRate` of the wrong type instead of

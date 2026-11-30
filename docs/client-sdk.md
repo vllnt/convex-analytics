@@ -119,7 +119,7 @@ Returns `{ count, truncated }`. Without `range` and `where`: the lifetime counte
 `(scope, name)`, which `prune` and `backfill` never change; it costs the same at any size and
 `truncated` is always `false`. With either: the sum of the matching `day` rollup rows, at most
 10,000 of them, oldest bucket first (`truncated` is `true` when more match). Range bounds are
-rounded down to the start of their day and are inclusive. Errors: `EMPTY_STRING` (`scope`,
+rounded down to the start of their UTC day and are inclusive. Errors: `EMPTY_STRING` (`scope`,
 `name` or `where.dim`), `INVALID_TIMESTAMP`.
 
 ### top
@@ -181,7 +181,9 @@ funnel(ctx, steps: string[], opts: { range: Range; scope?: string }): Promise<Fu
 Returns `{ steps, truncated }`, one `FunnelStep` per step. Ordered conversion per `subjectRef`: a subject reaches step `n` when it has a step-`n` event at
 or after the time it reached step `n - 1`. `rate` is relative to the first step. Needs at least
 2 steps (else the plain `Error` `Funnel requires at least 2 steps`). Reads at most 10,000 events
-per step, oldest first (`truncated` is `true` when a step has more); events without
+per step and 30,000 in total (each distinct step name is read once and gets an equal share),
+oldest first (`truncated` is `true` when a step has more); a repeated step name needs a later
+event each time; events without
 `subjectRef` are ignored. Default range: the 30 days
 before `range.to`. Errors: `EMPTY_STRING` (`scope` or a step), `INVALID_TIMESTAMP`.
 
@@ -207,7 +209,7 @@ distribution(ctx, name: string, measure: string, opts: { buckets: number[]; rang
 
 Histogram of the numeric prop `measure`. `buckets` are upper bounds (sorted for you); a value
 falls in the first bin whose `upper >= value`, larger values in `overflow`. Non-numeric values
-are ignored. `sum / count` is the mean. Reads at most 50,000 raw events in the range, oldest
+are ignored. `sum / count` is the mean. Reads at most 30,000 raw events in the range, oldest
 first, then applies `where`; `truncated` is `true` when more events are in the range. Default `range.from` is 0. Errors: `EMPTY_STRING` (`scope`, `name`,
 `measure` or `where.dim`), `INVALID_TIMESTAMP`, `INVALID_BUCKETS`.
 

@@ -212,7 +212,8 @@ export class AnalyticsClient<TProps extends Props = Props> {
 
   /**
    * Ordered step conversion keyed by `subjectRef`, as `{ steps, truncated }`; needs at least 2
-   * steps. Reads at most 10000 events per step; `truncated` is `true` when a step has more.
+   * steps. Reads at most 10000 events per step and 30000 in total; `truncated` is `true` when a
+   * step has more. A repeated step name needs a later event each time.
    */
   async funnel(
     ctx: QueryCtx,
@@ -249,7 +250,7 @@ export class AnalyticsClient<TProps extends Props = Props> {
   }
 
   /**
-   * Histogram of a numeric measure: ascending upper-bound bins + overflow, from at most 50000
+   * Histogram of a numeric measure: ascending upper-bound bins + overflow, from at most 30000
    * events; `truncated` is `true` when more match.
    */
   async distribution(

@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- `distribution` reads at most 30,000 events (was 50,000), so a large range returns `truncated: true` instead of failing on Convex's 32,000-document read limit.
+- `funnel` reads at most 30,000 events in total, shared between its distinct step names (still at most 10,000 per step), so a funnel of 4 or more steps returns `truncated: true` instead of failing on Convex's read limit.
+- `backfill` reads at most 30,000 events (was 50,000) and throws a new documented error, before changing anything, when its rollup deletes plus inserts would pass 15,000 rows, instead of failing on Convex's read or write limits.
+- `prune` now also deletes closed sessions whose last event is older than `retentionDays`; before, session rows were kept forever.
+- `backfill` no longer merges two rollup rows when a dimension name or value contains `|`.
+- `funnel` no longer counts one event for two steps when a step name repeats (for example `view` then `view`).
+- Docs: rollup buckets and range rounding use UTC day, hour and minute boundaries.
+
 ## [0.2.0] - 2026-11-29
 
 **Breaking:** this release changes behaviour for invalid input: calls that `0.1.0` accepted with
