@@ -8,7 +8,7 @@ import { propsValidator, granularityValidator } from "./validators.js";
  * - `events` — raw event log (TTL-pruned).
  * - `rollups` — rollup-on-write counts per (scope, name, granularity, bucket, dim, val).
  * - `subjects` — per-subject lifecycle for uniques/retention.
- * - `sessions` — optional generic session aggregates for idle-close + session reads.
+ * - `sessions` — optional generic session aggregates (idle-close; seq for events). No query reads them yet.
  * - `config` — cron-relevant config (retention/sampling) keyed by scope.
  */
 export default defineSchema({

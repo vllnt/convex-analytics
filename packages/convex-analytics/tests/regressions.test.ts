@@ -45,6 +45,63 @@ describe("repeated dimensions and granularities count once", () => {
   });
 });
 
+describe("backfill keeps rollups apart when a dimension or value contains |", () => {
+  it("rebuilds the same rows track wrote", async () => {
+    const t = initConvexTest();
+    const dimensions = ["a", "a|b"];
+    for (const props of [{ a: "b|c" }, { "a|b": "c" }] as Array<Record<string, string>>) {
+      await t.mutation(api.mutations.track, {
+        scope: "s", name: "e", props, ts: D(1), dimensions, granularities: ["day"],
+      });
+    }
+    const read = async () => ({
+      a: (await t.query(api.queries.top, { scope: "s", name: "e", dimension: "a" })).rows,
+      ab: (await t.query(api.queries.top, { scope: "s", name: "e", dimension: "a|b" })).rows,
+    });
+    const before = await read();
+    expect(before).toEqual({ a: [{ value: "b|c", count: 1 }], ab: [{ value: "c", count: 1 }] });
+    expect(
+      await t.mutation(internal.internal_mutations.backfill, {
+        scope: "s", name: "e", dimensions, granularities: ["day"],
+      }),
+    ).toEqual({ events: 2, rows: 3 });
+    expect(await read()).toEqual(before);
+  });
+});
+
+describe("funnel with a repeated step name", () => {
+  const range = { from: D(1) - 1000, to: D(2) };
+  const track = (t: T, name: string, subjectRef: string, ts: number) =>
+    t.mutation(api.mutations.track, {
+      scope: "s", name, subjectRef, ts, dimensions: [], granularities: ["day"],
+    });
+
+  it("needs a second, later event for the second step", async () => {
+    const t = initConvexTest();
+    await track(t, "view", "once", D(1));
+    await track(t, "view", "twice", D(1));
+    await track(t, "view", "twice", D(1) + 1);
+    const { steps } = await t.query(api.queries.funnel, { scope: "s", steps: ["view", "view"], range });
+    expect(steps).toEqual([
+      { name: "view", count: 2, rate: 1 },
+      { name: "view", count: 1, rate: 0.5 },
+    ]);
+  });
+
+  it("does not reuse an earlier step's event after another step at the same time", async () => {
+    const t = initConvexTest();
+    await track(t, "view", "u1", D(1));
+    await track(t, "click", "u1", D(1));
+    await track(t, "view", "u2", D(1));
+    await track(t, "click", "u2", D(1));
+    await track(t, "view", "u2", D(1) + 5);
+    const { steps } = await t.query(api.queries.funnel, {
+      scope: "s", steps: ["view", "click", "view"], range,
+    });
+    expect(steps.map((s) => s.count)).toEqual([2, 2, 1]);
+  });
+});
+
 describe("configSet cannot store a value configure rejects", () => {
   it.each([
     ["retentionDays", "0"],

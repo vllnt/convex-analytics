@@ -36,10 +36,15 @@ const ROLLUP_READ_CAP = 10000;
 const UNIQUES_SUBJECT_CAP = 10000;
 /** Most events one `funnel` call reads per step. */
 const FUNNEL_STEP_CAP = 10000;
+/**
+ * Most events one `funnel` call reads in total, below Convex's 32,000-document read limit. Its
+ * distinct step names share it equally (each also reads the one extra event that sets `truncated`).
+ */
+const FUNNEL_READ_CAP = 30000;
 /** Most subjects one `retention` call reads. */
 const RETENTION_SUBJECT_CAP = 10000;
-/** Most events one `distribution` call reads. */
-const DISTRIBUTION_EVENT_CAP = 50000;
+/** Most events one `distribution` call reads, below Convex's 32,000-document read limit. */
+const DISTRIBUTION_EVENT_CAP = 30000;
 /** Largest `list` page; a larger `numItems` is clamped to it. */
 const LIST_PAGE_CAP = 1000;
 
@@ -286,8 +291,9 @@ export const uniques = query({
 });
 
 /**
- * Ordered step conversion over raw events, keyed by subjectRef. Reads at most `FUNNEL_STEP_CAP`
- * events per step, oldest first; `truncated` is set when any step has more.
+ * Ordered step conversion over raw events, keyed by subjectRef. Each distinct step name is read
+ * once, at most `FUNNEL_STEP_CAP` events and its equal share of `FUNNEL_READ_CAP`, oldest first;
+ * `truncated` is set when any step has more. A repeated step name needs a later event each time.
  */
 export const funnel = query({
   args: {
@@ -307,55 +313,69 @@ export const funnel = query({
     const to = args.range.to ?? now;
     const from = args.range.from ?? to - 30 * 24 * 60 * 60 * 1000;
 
-    const stepSubjects = await Promise.all(
-      args.steps.map(async (step) => {
-        const { rows, truncated } = await takeCapped(
-          ctx.db
-            .query("events")
-            .withIndex("by_scope_name_ts", (q) =>
-              q.eq("scope", args.scope).eq("name", step).gte("ts", from).lte("ts", to),
-            ),
-          FUNNEL_STEP_CAP,
-        );
-        const timestamps = new Map<string, number[]>();
-        for (const event of rows) {
-          if (event.subjectRef === undefined) continue;
-          const subjectTimestamps = timestamps.get(event.subjectRef) ?? [];
-          subjectTimestamps.push(event.ts);
-          timestamps.set(event.subjectRef, subjectTimestamps);
-        }
-        return { timestamps, truncated };
-      }),
+    const names = [...new Set(args.steps)];
+    const perName = Math.min(FUNNEL_STEP_CAP, Math.floor(FUNNEL_READ_CAP / names.length) - 1);
+    const byName = new Map(
+      await Promise.all(
+        names.map(async (name) => {
+          const { rows, truncated } = await takeCapped(
+            ctx.db
+              .query("events")
+              .withIndex("by_scope_name_ts", (q) =>
+                q.eq("scope", args.scope).eq("name", name).gte("ts", from).lte("ts", to),
+              ),
+            perName,
+          );
+          // Each subject's timestamps, in index order (oldest first).
+          const timestamps = new Map<string, number[]>();
+          for (const event of rows) {
+            if (event.subjectRef === undefined) continue;
+            const subjectTimestamps = timestamps.get(event.subjectRef) ?? [];
+            subjectTimestamps.push(event.ts);
+            timestamps.set(event.subjectRef, subjectTimestamps);
+          }
+          return [name, { timestamps, truncated }] as const;
+        }),
+      ),
     );
 
-    const results: Array<{ name: string; count: number; rate: number }> = [];
-    let qualifiedAt = new Map(
-      [...stepSubjects[0]!.timestamps.entries()].map(([subject, timestamps]) => [
+    // Per qualified subject: the time it reached the last step, and for each step name the
+    // position of the last event used, so a repeated name must use a later event.
+    type Progress = { ts: number; used: Map<string, number> };
+    const first = args.steps[0]!;
+    let qualified = new Map<string, Progress>(
+      [...byName.get(first)!.timestamps.entries()].map(([subject, timestamps]) => [
         subject,
-        timestamps[0]!,
+        { ts: timestamps[0]!, used: new Map([[first, 0]]) },
       ]),
     );
-    const firstCount = qualifiedAt.size;
-    results.push({ name: args.steps[0]!, count: firstCount, rate: 1 });
+    const firstCount = qualified.size;
+    const results: Array<{ name: string; count: number; rate: number }> = [
+      { name: first, count: firstCount, rate: 1 },
+    ];
 
-    for (let i = 1; i < args.steps.length; i++) {
-      const thisTimes = stepSubjects[i]!.timestamps;
-      const next = new Map<string, number>();
-      for (const [subject, previousTs] of qualifiedAt) {
-        const thisTs = thisTimes.get(subject)?.find((timestamp) => timestamp >= previousTs);
-        if (thisTs !== undefined) {
-          next.set(subject, thisTs);
+    for (const name of args.steps.slice(1)) {
+      const thisTimes = byName.get(name)!.timestamps;
+      const next = new Map<string, Progress>();
+      for (const [subject, progress] of qualified) {
+        const timestamps = thisTimes.get(subject) ?? [];
+        let index = (progress.used.get(name) ?? -1) + 1;
+        while (index < timestamps.length && timestamps[index]! < progress.ts) index++;
+        if (index < timestamps.length) {
+          progress.ts = timestamps[index]!;
+          progress.used.set(name, index);
+          next.set(subject, progress);
         }
       }
       results.push({
-        name: args.steps[i]!,
+        name,
         count: next.size,
         rate: firstCount > 0 ? next.size / firstCount : 0,
       });
-      qualifiedAt = next;
+      qualified = next;
     }
 
-    return { steps: results, truncated: stepSubjects.some((s) => s.truncated) };
+    return { steps: results, truncated: [...byName.values()].some((s) => s.truncated) };
   },
 });
 

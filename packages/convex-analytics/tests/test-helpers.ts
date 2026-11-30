@@ -13,9 +13,14 @@ const modules = import.meta.glob("../src/component/**/*.ts");
  *
  * The component schema is the test root, so children resolve at root-relative
  * paths (`shardedCounter`, `rateLimiter`).
+ *
+ * Pass `{ transactionLimits: true }` to enforce Convex's per-function limits (documents read,
+ * documents written, bytes), so a cap test fails when a call would break them in production.
  */
-export function initConvexTest(): TestConvex<typeof schema> {
-  const t = convexTest(schema, modules);
+export function initConvexTest(
+  options: { transactionLimits?: boolean } = {},
+): TestConvex<typeof schema> {
+  const t = convexTest({ schema, modules, transactionLimits: options.transactionLimits ?? false });
   t.registerComponent(
     "shardedCounter",
     shardedCounterTest.schema,

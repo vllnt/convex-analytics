@@ -206,6 +206,46 @@ describe("prune", () => {
   });
 });
 
+describe("prune sessions", () => {
+  it("deletes closed sessions whose last event is past retentionDays, keeps the rest", async () => {
+    const t = initConvexTest();
+    await t.mutation(api.mutations.configure, { scope: "s", retentionDays: 1 });
+    const old = Date.now() - 10 * 86400000;
+    const track = (sessionRef: string, ts: number) =>
+      t.mutation(api.mutations.track, {
+        scope: "s", name: "e", sessionRef, ts, dimensions: [], granularities: ["day"],
+      });
+    await track("old", old);
+    await track("recent", Date.now() - 2 * 60 * 60 * 1000);
+    await t.mutation(internal.internal_mutations.closeSessions, { scope: "s" });
+    await track("open", old);
+    await t.mutation(internal.internal_mutations.prune, { scope: "s" });
+    const sessions = await t.run(async (ctx) => ctx.db.query("sessions").collect());
+    // "recent" is closed but inside retention; "open" is not closed yet (closeSessions runs first).
+    expect(sessions.map((s) => s.sessionRef).sort()).toEqual(["open", "recent"]);
+  });
+
+  it("reschedules until every stale closed session is deleted", async () => {
+    vi.useFakeTimers();
+    try {
+      const t = initConvexTest();
+      const old = Date.now() - 200 * 86400000;
+      await t.run(async (ctx) => {
+        for (let i = 0; i < 501; i++) {
+          await ctx.db.insert("sessions", {
+            scope: "s", sessionRef: `s${i}`, startTs: old, lastTs: old, endTs: old, eventCount: 1,
+          });
+        }
+      });
+      expect((await t.mutation(internal.internal_mutations.prune, { scope: "s" })).deleted).toBe(0);
+      await t.finishAllScheduledFunctions(vi.runAllTimers);
+      expect(await t.run(async (ctx) => ctx.db.query("sessions").collect())).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
 describe("closeSessions", () => {
   it("closes sessions idle past the timeout and leaves active ones open", async () => {
     const t = initConvexTest();
@@ -309,8 +349,8 @@ describe("closeSessions", () => {
 
 describe("backfill", () => {
   it("fails closed before replacing rollups when the retained input is truncated", () => {
-    expect(() => guardBackfillSize(50000)).not.toThrow();
-    expect(() => guardBackfillSize(50001)).toThrow(/existing rollups were preserved/);
+    expect(() => guardBackfillSize(30000)).not.toThrow();
+    expect(() => guardBackfillSize(30001)).toThrow(/existing rollups were preserved/);
   });
 
   it("re-derives rollups from raw events (idempotent, replaces existing)", async () => {

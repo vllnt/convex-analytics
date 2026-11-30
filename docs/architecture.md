@@ -43,8 +43,8 @@ unbounded total) — `metric`, `top`, and `timeseries` never scan raw events. `f
 
 Bounded reads: `metric` (rollup path), `top` and `timeseries` read at most 10,000 rollup rows,
 `uniques` at most 10,000 subjects (newest last-seen first, so `wau` / `mau` stay exact longest),
-`funnel` at most 10,000 events per step, `retention` at most 10,000 subjects, and
-`distribution` at most 50,000 events. Each reads one row past its cap, so it returns
+`funnel` at most 10,000 events per step and 30,000 in total, `retention` at most 10,000
+subjects, and `distribution` at most 30,000 events. Each reads one row past its cap, so it returns
 `truncated: true` only when more rows exist. A cut `timeseries` keeps complete points for its
 oldest buckets; a cut `uniques` gives lower bounds for `wau`, `mau` and `trend`, and its `dau`
 averages only the buckets read. `list` clamps `numItems` to 1,000. The
@@ -68,7 +68,7 @@ The dashboard lists them by cron name; each calls an internal mutation in
 
 | Cron name                  | Function        | Schedule | What it does                                                                       |
 | -------------------------- | --------------- | -------- | ---------------------------------------------------------------------------------- |
-| `analytics:prune-events`   | `prune`         | 24 hours | Deletes raw events older than `retentionDays` per scope; it never touches rollups. |
+| `analytics:prune-events`   | `prune`         | 24 hours | Deletes raw events older than `retentionDays` per scope, and closed sessions whose last event is older; it never touches rollups. |
 | `analytics:close-sessions` | `closeSessions` | 30 min   | Sets `endTs` (to the last event time) on sessions idle past `sessionIdleMs`.       |
 
 Each run handles at most 500 rows per scope and schedules itself again when it hit that cap; scopes
@@ -82,7 +82,8 @@ forever unless you run `backfill`: it deletes every rollup row of that name and 
 from raw events still retained, so buckets older than `retentionDays` drop to 0. It is not part
 of the host-facing API; run it with
 `npx convex run --component analytics internal_mutations:backfill '{...}'`. It throws when more
-than 50,000 raw events exist for the name. It does not change the lifetime counter.
+than 30,000 raw events exist for the name, or when the old rollup rows it deletes plus the
+new rows it writes pass 15,000 (or the events plus old rows pass 30,000 reads). It does not change the lifetime counter.
 
 ## Isolation
 
