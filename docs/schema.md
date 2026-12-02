@@ -78,7 +78,8 @@ Per-subject lifecycle, for uniques and retention. Upserted on every event that c
 Optional generic session aggregates. Created when an event carries a `sessionRef`; closed
 by the `closeSessions` function (cron `analytics:close-sessions`) after `sessionIdleMs`, and
 deleted by `prune` (cron `analytics:prune-events`) once its last event is older than
-`retentionDays`.
+`retentionDays`. Read with `session` (one by `sessionRef`) and `sessions` (pages by start time,
+optionally for one subject).
 
 | Field        | Type    | Description                               |
 | ------------ | ------- | ----------------------------------------- |
@@ -96,6 +97,8 @@ deleted by `prune` (cron `analytics:prune-events`) once its last event is older 
 | ------------------ | ------------------- | ------------------------------------------ |
 | `by_scope_session` | [scope, sessionRef] | Direct lookup / upsert.                    |
 | `by_scope_endTs_lastTs` | [scope, endTs, lastTs] | Idle open-session scan for close-sessions cron; stale closed-session scan for prune. |
+| `by_scope_startTs` | [scope, startTs] | `sessions` pages for a scope, newest start first. |
+| `by_scope_subject_startTs` | [scope, subjectRef, startTs] | `sessions` pages for one subject, newest start first. |
 
 ## scopes
 

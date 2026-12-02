@@ -90,6 +90,8 @@ Full reference: [docs/client-sdk.md](docs/client-sdk.md) (main entry, `./convex.
 | [`retention(ctx, opts)`](docs/client-sdk.md#retention) | `AnalyticsClient` method, query | `{ cohorts, truncated }`: cohorts by first-seen bucket, from at most 10,000 subjects |
 | [`distribution(ctx, name, measure, opts)`](docs/client-sdk.md#distribution) | `AnalyticsClient` method, query | Histogram of a numeric prop, with `truncated`, from at most 30,000 events |
 | [`list(ctx, name, paginationOpts, opts?)`](docs/client-sdk.md#list) | `AnalyticsClient` method, query | One page of raw events, newest first; `numItems` clamped to 1,000 |
+| [`session(ctx, sessionRef, opts?)`](docs/client-sdk.md#session) | `AnalyticsClient` method, query | One session (`startTs`, `lastTs`, `endTs?`, `eventCount`, `subjectRef?`) or `null` |
+| [`sessions(ctx, paginationOpts, opts?)`](docs/client-sdk.md#sessions) | `AnalyticsClient` method, query | One page of sessions, newest start first, for the scope or one `subjectRef`, in an optional `range`; `numItems` clamped to 1,000 |
 | [`configure(ctx, opts?)`](docs/client-sdk.md#configure) | `AnalyticsClient` method, mutation | Store `retentionDays` / `sessionIdleMs` for the crons (its `sampleRate` option is deprecated and ignored) |
 | [`AnalyticsConfig`](docs/client-sdk.md#analyticsconfig) | `@vllnt/convex-analytics` (type) | Constructor options |
 | [`TrackOpts`](docs/client-sdk.md#trackopts) | `@vllnt/convex-analytics` (type) | Options of `track` |
@@ -114,6 +116,8 @@ Full reference: [docs/client-sdk.md](docs/client-sdk.md) (main entry, `./convex.
 | [`PaginationOpts`](docs/client-sdk.md#paginationopts) | `@vllnt/convex-analytics` (type) | `{ numItems, cursor }` |
 | [`EventPage`](docs/client-sdk.md#eventpage) | `@vllnt/convex-analytics` (type) | `{ page, isDone, continueCursor }` |
 | [`EventView`](docs/client-sdk.md#eventview) | `@vllnt/convex-analytics` (type) | One raw event returned by `list` |
+| [`SessionView`](docs/client-sdk.md#sessionview) | `@vllnt/convex-analytics` (type) | One session returned by `session` and `sessions` |
+| [`SessionPage`](docs/client-sdk.md#sessionpage) | `@vllnt/convex-analytics` (type) | `{ page, isDone, continueCursor }` of sessions |
 | [`configSet`](docs/client-sdk.md#configset) | `components.analytics.mutations` | Component mutation: store one config value, such as the REST `apiKeys` |
 | [`configGet`](docs/client-sdk.md#configget) | `components.analytics.queries` | Component query: read one stored config value, or `null` |
 | [`default` (component definition)](docs/client-sdk.md#convexconfig-default-export) | `@vllnt/convex-analytics/convex.config` | Pass to `app.use(...)` |
@@ -191,6 +195,34 @@ export const solved = mutation({
       dedupeKey: `${puzzleId}:${userId}`,
     });
     return result === "tracked";
+  },
+});
+```
+
+Show a user's recent sessions, newest first, a page at a time:
+
+```ts
+// convex/sessions.ts
+import { AnalyticsClient } from "@vllnt/convex-analytics";
+import { v } from "convex/values";
+
+import { components } from "./_generated/api";
+import { query } from "./_generated/server";
+
+const analytics = new AnalyticsClient(components.analytics);
+
+export const recentSessions = query({
+  args: { userId: v.string(), cursor: v.union(v.string(), v.null()) },
+  returns: v.object({
+    sessions: v.array(v.object({ sessionRef: v.string(), startTs: v.number(), eventCount: v.number() })),
+    next: v.union(v.string(), v.null()),
+  }),
+  handler: async (ctx, { userId, cursor }) => {
+    const page = await analytics.sessions(ctx, { numItems: 20, cursor }, { subjectRef: userId });
+    return {
+      sessions: page.page.map(({ sessionRef, startTs, eventCount }) => ({ sessionRef, startTs, eventCount })),
+      next: page.isDone ? null : page.continueCursor,
+    };
   },
 });
 ```
@@ -370,14 +402,14 @@ them as `400 { "error", "code" }`. Branch on `data.code`.
 
 | Error | Cause | Fix |
 | --- | --- | --- |
-| `EMPTY_STRING` | `scope`, `name`, `subjectRef`, `sessionRef`, `dedupeKey`, a `dimensions` entry, a `configSet` `key`, or a read's `dimension`, `where.dim`, `funnel` step or `distribution` `measure` is `""` (writes, reads and `backfill`) | Omit the optional field instead of passing `""`; pass a non-empty value otherwise |
+| `EMPTY_STRING` | `scope`, `name`, `subjectRef`, `sessionRef` (also in `session` / `sessions`), `dedupeKey`, a `dimensions` entry, a `configSet` `key`, or a read's `dimension`, `where.dim`, `funnel` step or `distribution` `measure` is `""` (writes, reads and `backfill`) | Omit the optional field instead of passing `""`; pass a non-empty value otherwise |
 | `STRING_TOO_LONG` | A write (`track`, `POST /track`, `configSet`, `configure`) got a `scope`, `name`, `subjectRef`, `sessionRef`, `dedupeKey`, `dimensions` entry or config `key` over 512 characters (Unicode code points) | Shorten or hash the value |
 | `INVALID_TIMESTAMP` | `ts`, `range.from` or `range.to` is `NaN` or infinite (REST: a blank or non-numeric `from` / `to`) | Pass epoch milliseconds as finite numbers |
 | `INVALID_SAMPLE_RATE` | `sampleRate` is not a number from 0 to 1 | Use a value in `[0, 1]` |
 | `INVALID_PROP_KEY` | A `props` key is not printable ASCII, is over 1024 characters, or starts with `$` (checked by `POST /track`; Convex rejects such keys first on function calls) | Rename the key |
 | `INVALID_PROP_VALUE` | A `props` value is `NaN`, infinite, an object or an array | Send flat scalar values only |
 | `INVALID_COUNT` | `limit`, `periods` or `numItems` is not a positive integer | Pass an integer of 1 or more |
-| `INVALID_CURSOR` | A `list` cursor is `""`, blank, or not in the form `list` returns | Pass `null` or the previous `continueCursor` |
+| `INVALID_CURSOR` | A `list` or `sessions` cursor is `""`, blank, or not in the form that call returns | Pass `null` or the previous `continueCursor` |
 | `INVALID_BUCKETS` | A `distribution` bucket bound is `NaN` or infinite | Pass finite numbers |
 | `INVALID_CONFIG` | `retentionDays` or `sessionIdleMs` passed to `configure` or `configSet` is not a positive finite number, or a `configSet` `sampleRate` is not a number from 0 to 1 | Pass a number above 0 (`sampleRate`: from 0 to 1) |
 | `Funnel requires at least 2 steps` | `funnel` got fewer than 2 steps (a plain `Error`, not a `ConvexError`) | Pass 2 or more event names |
@@ -470,7 +502,13 @@ them as `400 { "error", "code" }`. Branch on `data.code`.
 - `distribution` reads at most 30,000 events, oldest first, then applies `where`; non-numeric
   measure values are ignored. Default `range.from` is 0.
 - `list` clamps `numItems` to 1,000: a larger value returns a 1,000-event page without an
-  error, and `continueCursor` continues from there.
+  error, and `continueCursor` continues from there. `sessions` clamps the same way.
+- `session` / `sessions` read the session rows `track` writes for events with a `sessionRef`.
+  `startTs` is the `ts` of the session's first tracked event (a later event with an older `ts`
+  does not move it), `subjectRef` is the latest one tracked with the session, and `endTs` is set
+  only after the close-sessions cron closed it (absent while open). `sessions` filters by
+  `startTs` within an inclusive `range`. `prune` deletes closed sessions older than
+  `retentionDays`, so they then read as `null` or are left out.
 - `retentionDays` (default 90) and `sessionIdleMs` (default 30 minutes) take effect only after
   `configure`; until then the crons use the defaults. `configure`'s `sampleRate` option is
   deprecated: stored but ignored (`track` uses the client's `sampleRate`); it will be removed

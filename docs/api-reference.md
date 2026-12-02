@@ -154,7 +154,7 @@ Everything the component stores comes from the host: `props`, `subjectRef`, and 
 stored as given, and the component never logs event data. Keep personal data (emails, IP
 addresses, tokens in URLs) out of `props` and refs; hash or omit it before calling `track`.
 
-> `funnel`, `retention`, and raw `list` are exposed through the client SDK and component
-> functions, not the REST surface. The earlier web-locked routes (events/count/summary,
+> `funnel`, `retention`, raw `list`, `session` and `sessions` are exposed through the client
+> SDK and component functions, not the REST surface. The earlier web-locked routes (events/count/summary,
 > funnel, retention, breakdown, attribution, lifecycle, stickiness, live, search, user,
 > session, GDPR delete, alias, schemas, config) no longer exist.

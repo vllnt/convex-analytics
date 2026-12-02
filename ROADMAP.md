@@ -3,10 +3,12 @@
 > Embedded, real-time, rollup-on-write analytics for Convex — a domain-neutral generic core (any
 > event, any dimension) with web analytics as an opt-in preset, never baked in.
 
-**Now:** first-release — generic core + presets + react shipped (100% E2E); adopting the public canary `0.1.0`
-**Last updated:** 2026-06-15
+**Now:** stable releases `0.1.0` and `0.2.0` are on npm (`latest` is `0.2.0`); `0.3.0` (bug fixes
+plus the `session` / `sessions` reads) is cut in `CHANGELOG.md` and not yet tagged; canaries
+publish from every push to `main`
+**Last updated:** 2026-12-02
 
-> **Design (first principles):** the web-locked 0.1.0 (audit 2026-06-13 — hardcoded
+> **Design (first principles):** the web-locked pre-rebuild code (audit 2026-06-13 — hardcoded
 > `path`/`referrer`/`browser`/`utm*` fields, Segment-style `identify`/`alias`, `v.any()` everywhere,
 > fixed-index dimensions) was a vertical wearing a horizontal name. The rebuild is a **generic core**
 > made agnostic by **4 seams** — free-string `name`, opaque `subjectRef`/`sessionRef`, a
@@ -18,7 +20,7 @@
 
 ## generic-core [DONE 2026-06]
 
-**Goal:** Rebuild the web-locked 0.1.0 into the domain-neutral, maximally-configurable core — any
+**Goal:** Rebuild the web-locked pre-rebuild code into the domain-neutral, maximally-configurable core — any
 event, any dimension, zero `v.any()`, zero-config for any domain.
 **Exit criteria:** the core ingests any event via the 4 seams with host-supplied validators and
 host-declared dimensions/measures, rolls up reactively on a `rollups` table + `sharded-counter`
@@ -27,9 +29,9 @@ across minute/hour/day buckets, TTL-prunes raw events, and carries **no** hardco
 **index-backed** (no table scans), and serving rollups are **rebuildable from raw** via `backfill`.
 
 - [x] generic-core.1 Scope doc — rollup-on-write, predefined-dimension only; ad-hoc/retroactive funnels + retention → ClickHouse export (not Convex). Drafted in `docs/REBUILD.md`
-- [x] generic-core.2 Standardized schema — `events` (TTL-pruned) + `rollups`, backed by `@convex-dev/aggregate` + `@convex-dev/sharded-counter`
+- [x] generic-core.2 Standardized schema — `events` (TTL-pruned) + `rollups` + `subjects` + `sessions`, with `@convex-dev/sharded-counter` for lifetime counts (`@convex-dev/aggregate` was dropped in 0.2.0: nothing read it)
 - [x] generic-core.3 The 4 generic seams + maximum configuration — `name` string, opaque `subjectRef`/`sessionRef`, host-supplied prop validators, host-declared `dimensions`/`measures` (numeric)/`granularities` (`minute`|`hour`|`day`)/`buckets`/`retention` (per-granularity tiers)/`sampling`/`scopeRef`; every option removes a hardcoded assumption and has a working default (not knob-soup); no `v.any()`
-- [x] generic-core.4 Typed-generic client `AnalyticsClient<TEventMap>` + the generic verb set (structured-JSON out, delegable from `convex-analytics-mcp`): `track` / `metric` / `top` / `timeseries` / `uniques` / `funnel` (predefined ordered steps) / `retention` / `distribution` (histogram over a numeric measure) / `list` / `configure` — single-entity summary+series and cross-entity range (last-N) both covered
+- [x] generic-core.4 Typed-generic client `AnalyticsClient<TProps>` + the generic verb set (structured-JSON out): `track` / `metric` / `top` / `timeseries` / `uniques` / `funnel` (predefined ordered steps) / `retention` / `distribution` (histogram over a numeric measure) / `list` / `session` / `sessions` / `configure` — single-entity summary+series and cross-entity range (last-N) both covered
 - [x] generic-core.5 Retention/prune cron (raw past `retentionDays`, rollups kept forever) + idempotent ingest (`dedupeKey`) — a terminal/outcome event counts once per (`subjectRef`, `dedupeKey`); a client refresh or retried mutation never double-counts
 - [x] generic-core.6 Strip the web-lock from the CORE — remove hardcoded web fields (`path`/`referrer`/`browser`/`os`/`device`/`country`/`utm*`/`locale`/`platform`) + the `users`/`sessions` web tables, drop Segment-style `identify`/`alias`, replace every `v.any()` with a host-supplied / typed-generic validator
 - [x] generic-core.7 Numeric measures + `distribution` verb — `distribution(name, measure, { buckets, range?, where? })` = histogram over a numeric `props` measure (declared upper-bound bins + overflow, with `count`/`sum` → mean), computed from raw events (index-backed, bounded — like `funnel`; `retention` reads `subjects`). The #31 attempts-1..N case. (Measure-sum-on-write rollups deferred — query-from-raw covers v0.1)
@@ -61,28 +63,23 @@ at 100%, no-leak (scopeRef-gated, aggregates only — never raw events or cross-
 
 - [x] react-tooling.1 Optional `./react` hooks (`useMetric` / `useTop` / `useTimeseries` / `useUniques`) — aggregates only, scope-gated, render-tested in jsdom, coverage-included at 100% (`src/react/index.tsx` + `react.test.tsx`)
 
-## first-release [ACTIVE]
+## first-release [DONE 2026-11]
 
-**Goal:** Ship `@vllnt/convex-analytics` as the public **canary-only `0.1.0`** — the fleet release
-policy (mirrors the `oss-packages` hub *Version hold*): public **and** canary, never a stable
-bump, so the package gets dogfooded before it's blessed. Ship all build phases first, *then* release.
-**Exit criteria:** all build phases above (`generic-core` → `react-tooling`) shipped and CI-green at
-100% E2E; the repo is **public**; `publish.yml` carries the fleet-standard **canary** job (originally
-gated on a repository variable, gate since removed; OIDC trusted publishing + `--provenance`)
-auto-publishing `0.1.0-canary.<sha>`
-on every push to `main`; npm `latest` resolves the first canary (npm requires a `latest`),
-the `canary` tag advances per push; **the version stays pinned at `0.1.0` — no bump past it until the
-owner cuts the first stable release** (`stable-release` below); README documents the
-generic-core-vs-web-preset split + the predefined-vs-export boundary.
+**Goal:** Ship `@vllnt/convex-analytics` publicly, canary first, so the package gets dogfooded
+before it is blessed stable.
+**Exit criteria:** all build phases above shipped and CI-green at 100% E2E; the repo is public;
+`publish.yml` publishes a canary on every push to `main` (OIDC trusted publishing +
+`--provenance`); README documents the generic-core-vs-web-preset split + the
+predefined-vs-export boundary.
 
 - [-] first-release.1 Name + wire the 2nd real consumer (stranger test) at 100% E2E → moved to `dogfood.1` (the 2nd consumer is validated by dogfooding the public canary, not a precondition of it)
 - [x] first-release.2 Docs — README documents the generic-core-vs-web-preset split, the full config surface + defaults, the predefined-vs-export boundary (*What it serves*), and the events-vs-analytics distinction (authoritative in-app aggregate, complements a warehouse)
-- [x] first-release.3 Adopt the fleet-standard `publish.yml` **canary** job (replaced the disabled `workflow_dispatch` stub) — monorepo-aware (publishes `@vllnt/convex-analytics` + `convex-analytics-mcp` at pinned `0.1.0`), originally gated on a repository variable (gate since removed), OIDC `--provenance`, `0.1.0-canary.<sha>` on push to `main`; `workflow_dispatch` for stable. **Owner runtime step:** make the repo public to start canary publishing.
+- [x] first-release.3 `publish.yml` — publishes `@vllnt/convex-analytics` (the only package in `packages/`) with OIDC `--provenance`: a canary `<version>-canary.<sha>` (the next patch once `<version>` is on npm) on every push to `main` or a manual run, and a stable release when a `vX.Y.Z` tag matching `package.json` and `CHANGELOG.md` is pushed
 
 ## dogfood [PLANNED]
 
-**Goal:** Dogfood + validate the public canary `0.1.0` against real consumers before blessing it
-stable — the genericity proof and the bug shakeout.
+**Goal:** Dogfood + validate the public releases against real consumers — the genericity proof
+and the bug shakeout.
 **Exit criteria:** ≥2 real consumers in genuinely-different org backends (stranger test — e.g.
 link-shortener click metrics + an `anthm-fr` game, not web-shaped the same) run on the canary at
 100% E2E; the full config surface + verbs are exercised against real domains; gaps/bugs found (incl.
@@ -90,18 +87,26 @@ anything from #31) are filed and resolved or recorded; the canary is stable in p
 window.
 
 - [ ] dogfood.1 Name + wire the 2nd real consumer (stranger test) on the public canary at 100% E2E (moved from `first-release.1`) — automated genericity proof already landed (`tests/stranger.test.ts`); this task is the *production* adoption in a real org backend
-- [x] dogfood.2 Dogfood log — verb set + config validated against ≥2 genuinely-different domains via `tests/stranger.test.ts`: a game (`round_played` + attempts distribution + minute live window + idempotent outcome) and a SaaS (`signup` + plan breakdown + revenue distribution) on ONE component, config-only differences, plus cross-scope isolation — all at 100% E2E. Gaps found while building were fixed in-line (minute granularity, `distribution` verb, REST minute support) rather than left as issues; the demo host harness (`demo/convex/example.ts`) exposes the verb. (Production *soak* across live apps = `dogfood.3`.)
+- [x] dogfood.2 Dogfood log — verb set + config validated against ≥2 genuinely-different domains via `tests/stranger.test.ts`: a game (`round_played` + attempts distribution + minute live window + idempotent outcome) and a SaaS (`signup` + plan breakdown + revenue distribution) on ONE component, config-only differences, plus cross-scope isolation — all at 100% E2E. Gaps found while building were fixed in-line (minute granularity, `distribution` verb, REST minute support) rather than left as issues. (Production *soak* across live apps = `dogfood.3`.)
 - [ ] dogfood.3 Soak the canary (advance the `canary` tag per push) until stable in practice — no open release-blocker
 
-## stable-release [PLANNED]
+## stable-release [ACTIVE]
 
-**Goal:** Cut the first **stable** release — the owner blesses the dogfooded canary, lifting the
-`0.1.0` canary-only hold.
-**Exit criteria:** the owner cuts the first stable release by pushing a `vX.Y.Z` tag that matches
-`package.json` and a `CHANGELOG.md` entry; `publish.yml` publishes with `--provenance` and
-creates the GitHub release; npm `latest` moves to the stable version.
+**Goal:** Cut stable releases from the dogfooded canary.
+**Exit criteria:** the owner pushes a `vX.Y.Z` tag that matches `package.json` and a
+`CHANGELOG.md` entry; `publish.yml` publishes with `--provenance` and creates the GitHub release;
+npm `latest` moves to the stable version.
 
-- [ ] stable-release.1 Owner cuts the first stable release (lifts the canary-only hold) by pushing the `vX.Y.Z` tag handled by `publish.yml` (publish `--provenance`, `gh release`)
+- [x] stable-release.1 First stable releases: `v0.1.0` and `v0.2.0` tagged and published; npm `latest` is `0.2.0`
+- [ ] stable-release.2 Release `0.3.0` (fixes from the 2026-11 bug hunt plus the `session` / `sessions` reads): push the `v0.3.0` tag, refreshing the `CHANGELOG.md` date first if it is pushed on a later day
+
+## session-reads [DONE 2026-12]
+
+**Goal:** Give the `sessions` rows that `track` writes a documented use.
+**Exit criteria:** bounded, index-backed reads of sessions through the client, documented in
+README, `docs/` and `llms.txt`.
+
+- [x] session-reads.1 `session(ctx, sessionRef)` reads one session; `sessions(ctx, paginationOpts, { subjectRef?, range? })` pages a scope's or a subject's sessions, newest `startTs` first, `numItems` clamped to 1,000 (indexes `by_scope_startTs`, `by_scope_subject_startTs`)
 
 ## clickhouse-export [PLANNED]
 
@@ -124,4 +129,3 @@ altitude, documented as the predefined-vs-export boundary.
 ## Later
 
 - Additional domain presets (mobile, file, …) layered on the generic core — only on a real consumer ask.
-- `convex-analytics-mcp` (the repo's second package) tracks its own surface separately from the component roadmap above.

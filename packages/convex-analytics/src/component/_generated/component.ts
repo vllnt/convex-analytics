@@ -161,6 +161,45 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
         },
         Name
       >;
+      session: FunctionReference<
+        "query",
+        "internal",
+        { scope: string; sessionRef: string },
+        {
+          endTs?: number;
+          eventCount: number;
+          lastTs: number;
+          scope: string;
+          sessionRef: string;
+          startTs: number;
+          subjectRef?: string;
+        } | null,
+        Name
+      >;
+      sessions: FunctionReference<
+        "query",
+        "internal",
+        {
+          paginationOpts: { cursor: string | null; numItems: number };
+          range?: { from?: number; to?: number };
+          scope: string;
+          subjectRef?: string;
+        },
+        {
+          continueCursor: string;
+          isDone: boolean;
+          page: Array<{
+            endTs?: number;
+            eventCount: number;
+            lastTs: number;
+            scope: string;
+            sessionRef: string;
+            startTs: number;
+            subjectRef?: string;
+          }>;
+        },
+        Name
+      >;
       timeseries: FunctionReference<
         "query",
         "internal",

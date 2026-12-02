@@ -8,7 +8,8 @@ import { propsValidator, granularityValidator } from "./validators.js";
  * - `events` — raw event log (TTL-pruned).
  * - `rollups` — rollup-on-write counts per (scope, name, granularity, bucket, dim, val).
  * - `subjects` — per-subject lifecycle for uniques/retention.
- * - `sessions` — optional generic session aggregates (idle-close; seq for events). No query reads them yet.
+ * - `sessions` — optional generic session aggregates (idle-close; seq for events), read by
+ *   `session` (one by ref) and `sessions` (pages by start time, optionally for one subject).
  * - `config` — cron-relevant config (retention/sampling) keyed by scope.
  */
 export default defineSchema({
@@ -73,7 +74,9 @@ export default defineSchema({
     eventCount: v.number(),
   })
     .index("by_scope_session", ["scope", "sessionRef"])
-    .index("by_scope_endTs_lastTs", ["scope", "endTs", "lastTs"]),
+    .index("by_scope_endTs_lastTs", ["scope", "endTs", "lastTs"])
+    .index("by_scope_startTs", ["scope", "startTs"])
+    .index("by_scope_subject_startTs", ["scope", "subjectRef", "startTs"]),
 
   scopes: defineTable({
     scope: v.string(),

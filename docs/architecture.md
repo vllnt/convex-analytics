@@ -39,7 +39,8 @@ track(ctx, name, opts)
 
 Reads come straight from the pre-aggregated `rollups` table (or the sharded counter for an
 unbounded total) — `metric`, `top`, and `timeseries` never scan raw events. `funnel`,
-`distribution`, and `list` read the `events` table; `retention` and `uniques` read `subjects`.
+`distribution`, and `list` read the `events` table; `retention` and `uniques` read `subjects`;
+`session` and `sessions` read the `sessions` table that `track` upserts.
 
 Bounded reads: `metric` (rollup path), `top` and `timeseries` read at most 10,000 rollup rows,
 `uniques` at most 10,000 subjects (newest last-seen first, so `wau` / `mau` stay exact longest),
@@ -47,7 +48,8 @@ Bounded reads: `metric` (rollup path), `top` and `timeseries` read at most 10,00
 subjects, and `distribution` at most 30,000 events. Each reads one row past its cap, so it returns
 `truncated: true` only when more rows exist. A cut `timeseries` keeps complete points for its
 oldest buckets; a cut `uniques` gives lower bounds for `wau`, `mau` and `trend`, and its `dau`
-averages only the buckets read. `list` clamps `numItems` to 1,000. The
+averages only the buckets read. `list` and `sessions` clamp `numItems` to 1,000, and
+`session` reads one row by `sessionRef`. The
 lifetime counter path of `metric` reads a fixed number of shards and is never cut short.
 
 ## Child components
