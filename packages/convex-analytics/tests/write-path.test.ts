@@ -19,7 +19,12 @@ function indexesOf(table: string): string[] {
 describe("write path cost", () => {
   it("keeps only the indexes a query reads", () => {
     expect(indexesOf("events")).toEqual(["by_dedupe", "by_scope_name_ts", "by_scope_ts"]);
-    expect(indexesOf("sessions")).toEqual(["by_scope_endTs_lastTs", "by_scope_session"]);
+    expect(indexesOf("sessions")).toEqual([
+      "by_scope_endTs_lastTs",
+      "by_scope_session",
+      "by_scope_startTs",
+      "by_scope_subject_startTs",
+    ]);
     expect(indexesOf("rollups")).toEqual([
       "by_scope_name_gran_bucket_dim",
       "by_scope_name_gran_dim_val_bucket",

@@ -152,6 +152,32 @@ export interface EventView {
   dedupeKey?: string;
 }
 
+/**
+ * A session as returned by `session` and `sessions`. Written by `track` for every event with a
+ * `sessionRef`.
+ */
+export interface SessionView {
+  scope: string;
+  sessionRef: string;
+  /** The latest `subjectRef` tracked with this session; absent if none was. */
+  subjectRef?: string;
+  /** `ts` of the session's first tracked event. */
+  startTs: number;
+  /** Latest `ts` tracked in the session. */
+  lastTs: number;
+  /** Set (to `lastTs`) once the close-sessions cron closed the idle session; absent while open. */
+  endTs?: number;
+  /** Events tracked in the session. */
+  eventCount: number;
+}
+
+/** A page of sessions. */
+export interface SessionPage {
+  page: SessionView[];
+  isDone: boolean;
+  continueCursor: string;
+}
+
 /** Convex pagination options. */
 export interface PaginationOpts {
   numItems: number;

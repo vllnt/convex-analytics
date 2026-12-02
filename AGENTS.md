@@ -28,7 +28,7 @@ packages/
         schema.ts              # events, rollups, subjects, sessions, scopes, config (sandboxed)
         convex.config.ts       # defineComponent("analytics") + shardedCounter/rateLimiter
         mutations.ts           # track, configure, configSet
-        queries.ts             # metric, top, timeseries, uniques, funnel, retention, distribution, list, configGet
+        queries.ts             # metric, top, timeseries, uniques, funnel, retention, distribution, list, session, sessions, configGet
         internal_mutations.ts  # crons: prune, closeSessions; backfill
         http.ts                # five generic x-api-key REST routes
         validators.ts          # shared validators (typed scalar props — no v.any())

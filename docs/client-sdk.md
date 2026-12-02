@@ -228,6 +228,38 @@ share a `ts` across a page edge. A cursor from an earlier version (a bare timest
 works. Errors: `EMPTY_STRING` (`scope` or `name`), `INVALID_COUNT`, `INVALID_CURSOR` (a cursor
 that is `""`, blank or not in the form `list` returns).
 
+### session
+
+```ts
+// signature
+session(ctx, sessionRef: string, opts?: { scope?: string }): Promise<SessionView | null>
+```
+
+The session `track` stored for `sessionRef`, or `null` when there is none (never tracked, or
+deleted by `prune` once closed and older than `retentionDays`). One indexed read. Errors:
+`EMPTY_STRING` (`scope` or `sessionRef`).
+
+### sessions
+
+```ts
+// signature
+sessions(
+  ctx,
+  paginationOpts: PaginationOpts,
+  opts?: { subjectRef?: string; range?: Range; scope?: string },
+): Promise<SessionPage>
+```
+
+One page of sessions, newest `startTs` first: every session of the scope, or only those of
+`subjectRef`, with `startTs` inside the inclusive `range` when one is given (omitted bounds are
+open). `numItems` is clamped to 1,000 like `list`, each call reads at most about twice
+`numItems` rows, and walking the pages returns every session once, including sessions that
+share a `startTs` across a page edge. Pass `cursor: null` first, then the previous
+`continueCursor`, with the same `subjectRef` and `range`. `subjectRef` matches the latest
+subject tracked with the session. Errors: `EMPTY_STRING` (`scope` or `subjectRef`),
+`INVALID_COUNT`, `INVALID_TIMESTAMP` (`range`), `INVALID_CURSOR` (a cursor that is `""`, blank
+or not in the form `sessions` returns).
+
 ## Identifying entities
 
 The component stores no host id. An entity you slice by (a puzzle, an org, a device) is a value
@@ -428,6 +460,33 @@ interface PaginationOpts { numItems: number; cursor: string | null }
 // signature
 interface EventPage { page: EventView[]; isDone: boolean; continueCursor: string }
 ```
+
+### SessionPage
+
+```ts
+// signature
+interface SessionPage { page: SessionView[]; isDone: boolean; continueCursor: string }
+```
+
+### SessionView
+
+```ts
+// signature
+interface SessionView {
+  scope: string;
+  sessionRef: string;
+  subjectRef?: string;
+  startTs: number;
+  lastTs: number;
+  endTs?: number;
+  eventCount: number;
+}
+```
+
+`startTs` is the `ts` of the session's first tracked event and `lastTs` the latest `ts`.
+`endTs` is set (to `lastTs`) once the close-sessions cron closed the idle session, and absent
+while it is open; a later event reopens it. `subjectRef` is the latest one tracked with the
+session.
 
 ### EventView
 

@@ -20,6 +20,8 @@ import type {
   DistributionView,
   PaginationOpts,
   EventPage,
+  SessionView,
+  SessionPage,
 } from "./types.js";
 
 export type {
@@ -43,6 +45,8 @@ export type {
   PaginationOpts,
   EventPage,
   EventView,
+  SessionView,
+  SessionPage,
 } from "./types.js";
 export type { Scalar, Props, Granularity } from "../shared.js";
 
@@ -66,6 +70,8 @@ interface ComponentApi {
     retention: unknown;
     distribution: unknown;
     list: unknown;
+    session: unknown;
+    sessions: unknown;
     configGet: unknown;
   };
 }
@@ -281,6 +287,35 @@ export class AnalyticsClient<TProps extends Props = Props> {
       name,
       paginationOpts,
     } as never)) as EventPage;
+  }
+
+  /** One session by `sessionRef`, or `null` when none is stored (never tracked, or pruned). */
+  async session(
+    ctx: QueryCtx,
+    sessionRef: string,
+    opts: { scope?: string } = {},
+  ): Promise<SessionView | null> {
+    return (await ctx.runQuery(this.component.queries.session as never, {
+      scope: opts.scope ?? this.scope,
+      sessionRef,
+    } as never)) as SessionView | null;
+  }
+
+  /**
+   * One page of sessions, newest `startTs` first: all of the scope's, or one `subjectRef`'s, with
+   * `startTs` inside the optional inclusive `range`; `numItems` is clamped to 1000.
+   */
+  async sessions(
+    ctx: QueryCtx,
+    paginationOpts: PaginationOpts,
+    opts: { subjectRef?: string; range?: Range; scope?: string } = {},
+  ): Promise<SessionPage> {
+    return (await ctx.runQuery(this.component.queries.sessions as never, {
+      scope: opts.scope ?? this.scope,
+      subjectRef: opts.subjectRef,
+      range: opts.range,
+      paginationOpts,
+    } as never)) as SessionPage;
   }
 
   /**

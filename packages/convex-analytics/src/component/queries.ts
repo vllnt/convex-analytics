@@ -15,6 +15,8 @@ import {
   funnelView,
   retentionView,
   eventPage,
+  sessionView,
+  sessionPage,
   distributionView,
   assertCount,
   assertNonEmpty,
@@ -511,18 +513,21 @@ export const distribution = query({
 });
 
 /**
- * Parse a `list` cursor: `"<ts>:<_creationTime>"` of the last event returned, or the older
- * `"<ts>"` form, which resumes strictly before `ts`. Each part must be the canonical string of a
- * finite number, so `""`, blank and malformed cursors are rejected instead of restarting.
+ * Parse a `list` or `sessions` cursor: `"<ts>:<_creationTime>"` of the last row returned, or the
+ * older `"<ts>"` form, which resumes strictly before `ts`. Each part must be the canonical string
+ * of a finite number, so `""`, blank and malformed cursors are rejected instead of restarting.
  */
-function parseCursor(cursor: string | null): { ts: number; creationTime?: number } | null {
+function parseCursor(
+  cursor: string | null,
+  verb: "list" | "sessions" = "list",
+): { ts: number; creationTime?: number } | null {
   if (cursor === null) return null;
   const parts = cursor.split(":");
   const numbers = parts.map(Number);
   const valid =
     parts.length <= 2 &&
     numbers.every((n, i) => Number.isFinite(n) && String(n) === parts[i]);
-  if (!valid) throw invalidInput("INVALID_CURSOR", "cursor is not a value returned by list");
+  if (!valid) throw invalidInput("INVALID_CURSOR", `cursor is not a value returned by ${verb}`);
   return { ts: numbers[0]!, creationTime: numbers[1] };
 }
 
@@ -594,6 +599,108 @@ export const list = query({
       })),
       isDone: !hasMore,
       continueCursor: last ? `${last.ts}:${last._creationTime}` : "",
+    };
+  },
+});
+
+/** Project a stored session row to its public view. */
+function toSessionView(s: Doc<"sessions">) {
+  return {
+    scope: s.scope,
+    sessionRef: s.sessionRef,
+    subjectRef: s.subjectRef,
+    startTs: s.startTs,
+    lastTs: s.lastTs,
+    endTs: s.endTs,
+    eventCount: s.eventCount,
+  };
+}
+
+/** One session by `sessionRef`, or `null` when none is stored (never tracked, or pruned). */
+export const session = query({
+  args: { scope: v.string(), sessionRef: v.string() },
+  returns: v.union(sessionView, v.null()),
+  handler: async (ctx, args) => {
+    assertNonEmpty("scope", args.scope);
+    assertNonEmpty("sessionRef", args.sessionRef);
+    const row = await ctx.db
+      .query("sessions")
+      .withIndex("by_scope_session", (q) =>
+        q.eq("scope", args.scope).eq("sessionRef", args.sessionRef),
+      )
+      .unique();
+    return row === null ? null : toSessionView(row);
+  },
+});
+
+/**
+ * Sessions of a scope, or of one `subjectRef`, newest `startTs` first, with `startTs` inside the
+ * optional inclusive `range`. Paginates like `list` (`numItems` clamped to `LIST_PAGE_CAP`), on
+ * `by_scope_startTs` or `by_scope_subject_startTs`; the cursor is the last session's
+ * `(startTs, _creationTime)`, and each phase reads at most `numItems + 1` sessions.
+ */
+export const sessions = query({
+  args: {
+    scope: v.string(),
+    subjectRef: v.optional(v.string()),
+    range: v.optional(rangeValidator),
+    paginationOpts: v.object({
+      numItems: v.number(),
+      cursor: v.union(v.string(), v.null()),
+    }),
+  },
+  returns: sessionPage,
+  handler: async (ctx, args) => {
+    assertNonEmpty("scope", args.scope);
+    assertNonEmpty("subjectRef", args.subjectRef);
+    assertRange(args.range);
+    assertCount("numItems", args.paginationOpts.numItems);
+    const numItems = Math.min(args.paginationOpts.numItems, LIST_PAGE_CAP);
+    const after = parseCursor(args.paginationOpts.cursor, "sessions");
+    const { scope, subjectRef } = args;
+    const lo = args.range?.from ?? -Infinity;
+    // Below the cursor's `startTs` once paging, otherwise up to and including `range.to`.
+    const below = after?.ts;
+    const hi = args.range?.to ?? Infinity;
+
+    let rows: Doc<"sessions">[] = [];
+    if (after?.creationTime !== undefined) {
+      const { ts, creationTime } = after;
+      const sameStart =
+        subjectRef === undefined
+          ? ctx.db.query("sessions").withIndex("by_scope_startTs", (q) =>
+              q.eq("scope", scope).eq("startTs", ts).lt("_creationTime", creationTime),
+            )
+          : ctx.db.query("sessions").withIndex("by_scope_subject_startTs", (q) =>
+              q
+                .eq("scope", scope)
+                .eq("subjectRef", subjectRef)
+                .eq("startTs", ts)
+                .lt("_creationTime", creationTime),
+            );
+      rows = await sameStart.order("desc").take(numItems + 1);
+    }
+    if (rows.length <= numItems) {
+      const older =
+        subjectRef === undefined
+          ? ctx.db.query("sessions").withIndex("by_scope_startTs", (q) => {
+              const from = q.eq("scope", scope).gte("startTs", lo);
+              return below === undefined ? from.lte("startTs", hi) : from.lt("startTs", below);
+            })
+          : ctx.db.query("sessions").withIndex("by_scope_subject_startTs", (q) => {
+              const from = q.eq("scope", scope).eq("subjectRef", subjectRef).gte("startTs", lo);
+              return below === undefined ? from.lte("startTs", hi) : from.lt("startTs", below);
+            });
+      rows = rows.concat(await older.order("desc").take(numItems + 1 - rows.length));
+    }
+
+    const hasMore = rows.length > numItems;
+    const page = hasMore ? rows.slice(0, numItems) : rows;
+    const last = page.length > 0 ? page[page.length - 1]! : null;
+    return {
+      page: page.map(toSessionView),
+      isDone: !hasMore,
+      continueCursor: last ? `${last.startTs}:${last._creationTime}` : "",
     };
   },
 });

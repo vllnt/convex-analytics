@@ -104,6 +104,28 @@ export const eventPage = v.object({
   continueCursor: v.string(),
 });
 
+/**
+ * A session as returned by `session` / `sessions`. `startTs` is the `ts` of its first tracked
+ * event, `lastTs` the latest `ts`, `endTs` is set once `closeSessions` closed it (absent while
+ * open), and `subjectRef` is the latest one tracked with it.
+ */
+export const sessionView = v.object({
+  scope: v.string(),
+  sessionRef: v.string(),
+  subjectRef: v.optional(v.string()),
+  startTs: v.number(),
+  lastTs: v.number(),
+  endTs: v.optional(v.number()),
+  eventCount: v.number(),
+});
+
+/** Paginated session page (Convex pagination result shape). */
+export const sessionPage = v.object({
+  page: v.array(sessionView),
+  isDone: v.boolean(),
+  continueCursor: v.string(),
+});
+
 /** A single histogram bin: events whose measure falls at or below `upper`. */
 export const distributionBin = v.object({ upper: v.number(), count: v.number() });
 
