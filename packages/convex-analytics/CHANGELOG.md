@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `session(ctx, sessionRef, { scope? })` and `sessions(ctx, paginationOpts, { subjectRef?, range?, scope? })` read the session rows `track` already writes for events with a `sessionRef`: one session, or a page of a scope's or one subject's sessions, newest `startTs` first, with `startTs` in an optional inclusive range. `numItems` is clamped to 1,000 like `list`. New types `SessionView` and `SessionPage`. Before, these rows were written and closed by the crons but nothing could read them.
-- Two `sessions` indexes, `by_scope_startTs` and `by_scope_subject_startTs`, for those reads. The next `convex deploy` builds them over existing session rows.
+- Two `sessions` indexes, `by_scope_startTs` and `by_scope_subject_startTs`, for those reads. The next `convex deploy` builds them over existing session rows and waits until they are built. If the `sessions` table has 100,000 or more rows (0.2.0 kept every session row), Convex CLI 1.47 and later stop the deploy to confirm the backfill: it asks in a terminal and fails in CI unless you pass `--skip-large-indexes-check` (Convex 1.45 and 1.46 do not run this check and reject that flag). Rolling back to 0.2.0 deletes both indexes; with 100,000 or more rows the CLI asks to confirm and fails in CI unless you pass `--allow-deleting-large-indexes` (Convex 1.47 and later also accept `--skip-large-indexes-check`). Session rows that 0.3.0's `prune` deleted do not come back after a rollback.
 
 ### Fixed
 
