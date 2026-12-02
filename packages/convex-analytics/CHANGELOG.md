@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `session(ctx, sessionRef)` and `sessions(ctx, paginationOpts, { subjectRef?, range? })` read the session rows `track` already writes for events with a `sessionRef`: one session, or a page of a scope's or one subject's sessions, newest `startTs` first, with `startTs` in an optional inclusive range. `numItems` is clamped to 1,000 like `list`. New types `SessionView` and `SessionPage`. Before, these rows were written and closed by the crons but nothing could read them.
+- `session(ctx, sessionRef, { scope? })` and `sessions(ctx, paginationOpts, { subjectRef?, range?, scope? })` read the session rows `track` already writes for events with a `sessionRef`: one session, or a page of a scope's or one subject's sessions, newest `startTs` first, with `startTs` in an optional inclusive range. `numItems` is clamped to 1,000 like `list`. New types `SessionView` and `SessionPage`. Before, these rows were written and closed by the crons but nothing could read them.
 - Two `sessions` indexes, `by_scope_startTs` and `by_scope_subject_startTs`, for those reads. The next `convex deploy` builds them over existing session rows.
 
 ### Fixed

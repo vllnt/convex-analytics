@@ -252,8 +252,8 @@ sessions(
 
 One page of sessions, newest `startTs` first: every session of the scope, or only those of
 `subjectRef`, with `startTs` inside the inclusive `range` when one is given (omitted bounds are
-open). `numItems` is clamped to 1,000 like `list`, each call reads at most about twice
-`numItems` rows, and walking the pages returns every session once, including sessions that
+open). `numItems` is clamped to 1,000 like `list`, each call reads at most
+`numItems + 1` sessions, and walking the pages returns every session once, including sessions that
 share a `startTs` across a page edge. Pass `cursor: null` first, then the previous
 `continueCursor`, with the same `subjectRef` and `range`. `subjectRef` matches the latest
 subject tracked with the session. Errors: `EMPTY_STRING` (`scope` or `subjectRef`),
