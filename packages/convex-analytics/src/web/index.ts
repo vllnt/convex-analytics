@@ -68,10 +68,20 @@ function osOf(ua: string): string {
   return "Other";
 }
 
+// Same result as the former `/iPhone|Android.*Mobile/i` (mobile) and
+// `/iPad|Android(?!.*Mobile)/i` (tablet), in linear time: those regexes backtrack
+// quadratically on input with many "android". Lowercasing ASCII only matches `/i`
+// without the `u` flag; splitting on line terminators matches `.`, which stops there.
 function deviceOf(ua: string): string {
   if (/bot|crawler|spider/i.test(ua)) return "bot";
-  if (/iPhone|Android.*Mobile/i.test(ua)) return "mobile";
-  if (/iPad|Android(?!.*Mobile)/i.test(ua)) return "tablet";
+  const lower = ua.replace(/[A-Z]+/g, (upper) => upper.toLowerCase());
+  const mobile = lower.split(/[\n\r\u2028\u2029]/).some((line) => {
+    const android = line.indexOf("android");
+    return line.includes("iphone") || (android >= 0 && line.includes("mobile", android + 7));
+  });
+  if (mobile) return "mobile";
+  // Here no "android" has "mobile" after it on its line, so any "android" is a tablet.
+  if (lower.includes("ipad") || lower.includes("android")) return "tablet";
   return "desktop";
 }
 

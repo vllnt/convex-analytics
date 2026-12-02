@@ -72,6 +72,60 @@ describe("web preset — parseUserAgent", () => {
     expect(parseUserAgent(ANDROID_TABLET).device).toBe("tablet");
     expect(parseUserAgent(CHROME).device).toBe("desktop");
   });
+
+  // The device rules used to be these regexes; they backtrack quadratically on
+  // input with many "android" (code scanning js/polynomial-redos).
+  const regexDevice = (ua: string): string => {
+    if (/bot|crawler|spider/i.test(ua)) return "bot";
+    if (/iPhone|Android.*Mobile/i.test(ua)) return "mobile";
+    if (/iPad|Android(?!.*Mobile)/i.test(ua)) return "tablet";
+    return "desktop";
+  };
+
+  it("buckets a long repeated 'android' user agent in linear time", () => {
+    const slow = "android".repeat(50_000);
+    for (const [ua, device] of [
+      [slow, "tablet"],
+      [`${slow}mobile`, "mobile"],
+      [`${slow}\nmobile`, "tablet"],
+    ] as const) {
+      const start = performance.now();
+      expect(parseUserAgent(ua).device).toBe(device);
+      expect(performance.now() - start).toBeLessThan(500);
+    }
+  });
+
+  it("buckets devices exactly like the former regexes", () => {
+    const table = [
+      CHROME, SAFARI, FIREFOX, EDGE, IPHONE, IPAD, ANDROID_PHONE, ANDROID_TABLET, BOT,
+      LINUX_GENERIC, "", "nonsense",
+      "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
+      "Mozilla/5.0 (Android 14; Mobile; rv:133.0) Gecko/133.0 Firefox/133.0",
+      "Mozilla/5.0 (Android 14; Tablet; rv:133.0) Gecko/133.0 Firefox/133.0",
+      "Mozilla/5.0 (Linux; Android 13; SM-T870) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36",
+      "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
+      "Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)",
+      "Mozilla/5.0 (iPod touch; CPU iPhone OS 17_0 like Mac OS X)",
+      "ANDROID MOBILE", "android mobile", "AnDrOiD x MoBiLe", "mobile android", "androidmobile",
+      "android", "ipad", "IPHONE", "android mobile android", "Android\nMobile", "Android\rMobile",
+      "Android\u2028Mobile", "Android\u2029Mobile", "Android Mobile\nAndroid", "Android\nAndroid Mobile",
+      "Android\u0085Mobile", "Android\tMobile", "\u0130Phone", "\u0130Pad", "Andro\u0130d Mobile",
+      "Android \u212Aobile", "Android Mob\u0131le", "\uFF21ndroid Mobile", "Androi\u0307d Mobile",
+    ];
+    for (const ua of table) {
+      expect(parseUserAgent(ua).device, JSON.stringify(ua)).toBe(regexDevice(ua));
+    }
+    // Seeded fuzz over the tokens that decide the result.
+    const parts = ["android", "ANDROID", "Mobile", "mobile", "iphone", "iPad", "bot", "x", " ",
+      "\n", "\r", "\u2028", "\u2029", "\u0130", "\u212A", "andr", "oid", "mob", "ile"];
+    let seed = 42;
+    const next = (): number => (seed = (seed * 48_271) % 2_147_483_647);
+    for (let run = 0; run < 5_000; run++) {
+      let ua = "";
+      for (let index = next() % 8; index > 0; index--) ua += parts[next() % parts.length];
+      expect(parseUserAgent(ua).device, JSON.stringify(ua)).toBe(regexDevice(ua));
+    }
+  });
 });
 
 describe("web preset — geoFromHeaders", () => {
