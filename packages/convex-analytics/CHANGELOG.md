@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `prune` now also deletes closed sessions whose last event is older than `retentionDays`; before, session rows were kept forever. A `sessionRef` seen again after that starts a new session with `seq` 0.
 - `backfill` no longer merges two rollup rows when a dimension name or value contains `|`.
 - `funnel` no longer counts one event for two steps when a step name repeats (for example `view` then `view`).
+- `parseUserAgent` (`/web`) buckets `device` in linear time. Before, a long user agent with many `android` (for example `"android"` repeated 50,000 times) took seconds, because the mobile and tablet regexes backtracked quadratically. Every user agent gets the same bucket as before.
 - Docs: rollup buckets and range rounding use UTC day, hour and minute boundaries.
 - ROADMAP: matches the releases on npm (0.1.0 and 0.2.0 stable, 0.3.0 next) and no longer names a pinned 0.1.0, `@convex-dev/aggregate`, an MCP package or a demo folder that do not exist.
 
