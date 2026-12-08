@@ -1,53 +1,64 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
 import { renderHook } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * Controlled `convex/react`: `useQuery` records its (ref, ...args) and returns a
  * scripted value, so each hook's arg-passing + reactive return is asserted
  * without a live Convex backend (that is the consuming app's E2E).
  */
-const calls: Array<{ ref: unknown; args: unknown[] }> = [];
+const calls: { args: unknown[]; ref: unknown }[] = [];
 let nextReturn: unknown;
 
 vi.mock("convex/react", () => ({
-  useQuery: (ref: unknown, ...args: unknown[]) => {
-    calls.push({ ref, args });
+  useQuery: (ref: unknown, ...arguments_: unknown[]) => {
+    calls.push({ args: arguments_, ref });
     return nextReturn;
   },
 }));
 
 import { makeFunctionReference } from "convex/server";
+
 import {
-  useMetric,
-  useTop,
-  useTimeseries,
-  useUniques,
-  type MetricArgs,
-  type TopArgs,
-  type TimeseriesArgs,
-  type UniquesArgs,
+  type MetricArgs as MetricArguments,
   type MetricResult,
-  type TopResult,
+  type TimeseriesArgs as TimeseriesArguments,
   type TimeseriesResult,
+  type TopArgs as TopArguments,
+  type TopResult,
+  type UniquesArgs as UniquesArguments,
   type UniquesView,
+  useMetric,
+  useTimeseries,
+  useTop,
+  useUniques,
 } from "../src/react/index.js";
 
 /**
  * Convex codegen types a host query's args as an object type, not an interface; the mapped
- * type gives the documented `*Args` interfaces that shape so they satisfy `DefaultFunctionArgs`.
+ * type gives the documented `*Args` interfaces that shape so they fit `DefaultFunctionArgs`.
  */
-type HostArgs<T> = { [K in keyof T]: T[K] };
+type HostArguments<T> = { [K in keyof T]: T[K] };
 
-const metricRef = makeFunctionReference<"query", HostArgs<MetricArgs>, MetricResult>(
-  "analytics:metric",
-);
-const topRef = makeFunctionReference<"query", HostArgs<TopArgs>, TopResult>("analytics:top");
-const timeseriesRef = makeFunctionReference<"query", HostArgs<TimeseriesArgs>, TimeseriesResult>(
-  "analytics:timeseries",
-);
-const uniquesRef = makeFunctionReference<"query", HostArgs<UniquesArgs>, UniquesView>(
-  "analytics:uniques",
-);
+const metricRef = makeFunctionReference<
+  "query",
+  HostArguments<MetricArguments>,
+  MetricResult
+>("analytics:metric");
+const topRef = makeFunctionReference<
+  "query",
+  HostArguments<TopArguments>,
+  TopResult
+>("analytics:top");
+const timeseriesRef = makeFunctionReference<
+  "query",
+  HostArguments<TimeseriesArguments>,
+  TimeseriesResult
+>("analytics:timeseries");
+const uniquesRef = makeFunctionReference<
+  "query",
+  HostArguments<UniquesArguments>,
+  UniquesView
+>("analytics:uniques");
 
 beforeEach(() => {
   calls.length = 0;
@@ -62,7 +73,7 @@ describe("react hooks — arg passing + reactive return", () => {
     );
     expect(result.current).toEqual({ count: 42, truncated: false });
     expect(calls).toEqual([
-      { ref: metricRef, args: [{ name: "signup", range: { from: 1, to: 2 } }] },
+      { args: [{ name: "signup", range: { from: 1, to: 2 } }], ref: metricRef },
     ]);
   });
 
@@ -72,14 +83,17 @@ describe("react hooks — arg passing + reactive return", () => {
   });
 
   it("useTop forwards ref + args and returns rows", () => {
-    nextReturn = { rows: [{ value: "pro", count: 3 }], truncated: true };
+    nextReturn = { rows: [{ count: 3, value: "pro" }], truncated: true };
     const { result } = renderHook(() =>
-      useTop(topRef, { name: "signup", dimension: "plan" }),
+      useTop(topRef, { dimension: "plan", name: "signup" }),
     );
-    expect(result.current).toEqual({ rows: [{ value: "pro", count: 3 }], truncated: true });
+    expect(result.current).toEqual({
+      rows: [{ count: 3, value: "pro" }],
+      truncated: true,
+    });
     expect(calls[0]).toEqual({
+      args: [{ dimension: "plan", name: "signup" }],
       ref: topRef,
-      args: [{ name: "signup", dimension: "plan" }],
     });
   });
 
@@ -87,38 +101,56 @@ describe("react hooks — arg passing + reactive return", () => {
     nextReturn = { points: [{ bucket: 0, count: 5 }], truncated: true };
     const { result } = renderHook(() =>
       useTimeseries(timeseriesRef, {
-        name: "visit",
         granularity: "day",
+        name: "visit",
         range: {},
       }),
     );
-    expect(result.current).toEqual({ points: [{ bucket: 0, count: 5 }], truncated: true });
-    expect(calls[0]!.ref).toBe(timeseriesRef);
+    expect(result.current).toEqual({
+      points: [{ bucket: 0, count: 5 }],
+      truncated: true,
+    });
+    expect(calls[0]?.ref).toBe(timeseriesRef);
   });
 
   it("useUniques forwards ref + args and returns the view", () => {
-    nextReturn = { dau: 1, wau: 1, mau: 1, trend: [], truncated: true };
+    nextReturn = { dau: 1, mau: 1, trend: [], truncated: true, wau: 1 };
     const { result } = renderHook(() =>
-      useUniques(uniquesRef, { range: {}, granularity: "day" }),
+      useUniques(uniquesRef, { granularity: "day", range: {} }),
     );
-    expect(result.current).toEqual({ dau: 1, wau: 1, mau: 1, trend: [], truncated: true });
-    expect(calls[0]!.ref).toBe(uniquesRef);
+    expect(result.current).toEqual({
+      dau: 1,
+      mau: 1,
+      trend: [],
+      truncated: true,
+      wau: 1,
+    });
+    expect(calls[0]?.ref).toBe(uniquesRef);
   });
 
   it("passes 'skip' through to defer a query", () => {
     renderHook(() => useMetric(metricRef, "skip"));
-    expect(calls[0]!.args).toEqual(["skip"]);
+    expect(calls[0]?.args).toEqual(["skip"]);
   });
 
   it("useTop, useTimeseries and useUniques return undefined while loading", () => {
-    expect(renderHook(() => useTop(topRef, { name: "x", dimension: "d" })).result.current)
-      .toBeUndefined();
     expect(
-      renderHook(() => useTimeseries(timeseriesRef, { name: "x", granularity: "day", range: {} }))
-        .result.current,
+      renderHook(() => useTop(topRef, { dimension: "d", name: "x" })).result
+        .current,
     ).toBeUndefined();
     expect(
-      renderHook(() => useUniques(uniquesRef, { range: {}, granularity: "day" })).result.current,
+      renderHook(() =>
+        useTimeseries(timeseriesRef, {
+          granularity: "day",
+          name: "x",
+          range: {},
+        }),
+      ).result.current,
+    ).toBeUndefined();
+    expect(
+      renderHook(() =>
+        useUniques(uniquesRef, { granularity: "day", range: {} }),
+      ).result.current,
     ).toBeUndefined();
   });
 
@@ -127,9 +159,9 @@ describe("react hooks — arg passing + reactive return", () => {
     renderHook(() => useTimeseries(timeseriesRef, "skip"));
     renderHook(() => useUniques(uniquesRef, "skip"));
     expect(calls).toEqual([
-      { ref: topRef, args: ["skip"] },
-      { ref: timeseriesRef, args: ["skip"] },
-      { ref: uniquesRef, args: ["skip"] },
+      { args: ["skip"], ref: topRef },
+      { args: ["skip"], ref: timeseriesRef },
+      { args: ["skip"], ref: uniquesRef },
     ]);
   });
 });

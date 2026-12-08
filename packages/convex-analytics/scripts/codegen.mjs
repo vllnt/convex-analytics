@@ -1,28 +1,29 @@
 import { spawnSync } from "node:child_process";
 import { mkdirSync, rmdirSync } from "node:fs";
+import process from "node:process";
 
-const syntheticFunctionsDir = "convex";
-let createdSyntheticDir = false;
+const syntheticFunctionsDirectory = "convex";
+let createdSyntheticDirectory = false;
 
 try {
   try {
-    mkdirSync(syntheticFunctionsDir);
-    createdSyntheticDir = true;
+    mkdirSync(syntheticFunctionsDirectory);
+    createdSyntheticDirectory = true;
   } catch (error) {
     if (error.code !== "EEXIST") throw error;
   }
 
-  const forwardedArgs = process.argv.slice(2);
-  if (forwardedArgs[0] === "--") forwardedArgs.shift();
+  const forwardedArguments = process.argv.slice(2);
+  if (forwardedArguments[0] === "--") forwardedArguments.shift();
 
   const result = spawnSync(
     "convex",
-    ["codegen", "--component-dir", "./src/component", ...forwardedArgs],
+    ["codegen", "--component-dir", "./src/component", ...forwardedArguments],
     { stdio: "inherit" },
   );
 
   if (result.error) throw result.error;
   process.exitCode = result.status ?? 1;
 } finally {
-  if (createdSyntheticDir) rmdirSync(syntheticFunctionsDir);
+  if (createdSyntheticDirectory) rmdirSync(syntheticFunctionsDirectory);
 }

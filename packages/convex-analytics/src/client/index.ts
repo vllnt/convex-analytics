@@ -1,78 +1,82 @@
 import type {
+  GenericDataModel,
   GenericMutationCtx,
   GenericQueryCtx,
-  GenericDataModel,
 } from "convex/server";
+
 import type {
   AnalyticsConfig,
-  Props,
+  DistributionView,
+  EventPage,
+  FunnelResult,
   Granularity,
+  MetricResult,
+  // eslint-disable-next-line unicorn/prevent-abbreviations -- published type name; renaming it breaks importers
+  PaginationOpts,
+  Props,
   Range,
-  Where,
+  RetentionResult,
+  SessionPage,
+  SessionView,
+  TimeseriesResult,
+  TopResult,
+  // eslint-disable-next-line unicorn/prevent-abbreviations -- published type name; renaming it breaks importers
   TrackOpts,
   TrackResult,
-  MetricResult,
-  TopResult,
-  TimeseriesResult,
   UniquesView,
-  FunnelResult,
-  RetentionResult,
-  DistributionView,
-  PaginationOpts,
-  EventPage,
-  SessionView,
-  SessionPage,
+  Where,
 } from "./types.js";
 
+export type { Granularity, Props, Scalar } from "../shared.js";
 export type {
   AnalyticsConfig,
-  Range,
-  Where,
-  TrackOpts,
-  TrackResult,
-  MetricResult,
-  TopRow,
-  TopResult,
-  TimeseriesPoint,
-  TimeseriesResult,
-  UniquesView,
-  FunnelStep,
-  FunnelResult,
-  RetentionCohort,
-  RetentionResult,
   DistributionBin,
   DistributionView,
-  PaginationOpts,
   EventPage,
   EventView,
-  SessionView,
+  FunnelResult,
+  FunnelStep,
+  MetricResult,
+  PaginationOpts,
+  Range,
+  RetentionCohort,
+  RetentionResult,
   SessionPage,
+  SessionView,
+  TimeseriesPoint,
+  TimeseriesResult,
+  TopResult,
+  TopRow,
+  TrackOpts,
+  TrackResult,
+  UniquesView,
+  Where,
 } from "./types.js";
-export type { Scalar, Props, Granularity } from "../shared.js";
 
 type MutationCtx = {
   runMutation: GenericMutationCtx<GenericDataModel>["runMutation"];
 };
 type QueryCtx = { runQuery: GenericQueryCtx<GenericDataModel>["runQuery"] };
 
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- interface vs type alias is part of the published .d.ts
 interface ComponentApi {
   mutations: {
-    track: unknown;
-    configure: unknown;
     configSet: unknown;
+    configure: unknown;
+    track: unknown;
   };
   queries: {
-    metric: unknown;
-    top: unknown;
-    timeseries: unknown;
-    uniques: unknown;
-    funnel: unknown;
-    retention: unknown;
+    configGet: unknown;
     distribution: unknown;
+    funnel: unknown;
     list: unknown;
+    metric: unknown;
+    retention: unknown;
     session: unknown;
     sessions: unknown;
-    configGet: unknown;
+    timeseries: unknown;
+    top: unknown;
+    uniques: unknown;
   };
 }
 
@@ -123,20 +127,24 @@ export class AnalyticsClient<TProps extends Props = Props> {
   async track(
     ctx: MutationCtx,
     name: string,
+    // eslint-disable-next-line unicorn/prevent-abbreviations -- parameter name is emitted into the published .d.ts
     opts: TrackOpts<TProps> = {},
   ): Promise<TrackResult> {
-    return (await ctx.runMutation(this.component.mutations.track as never, {
-      scope: opts.scope ?? this.scope,
-      name,
-      subjectRef: opts.subjectRef,
-      sessionRef: opts.sessionRef,
-      props: opts.props,
-      ts: opts.ts,
-      dedupeKey: opts.dedupeKey,
-      dimensions: this.dimensions,
-      granularities: this.granularities,
-      sampleRate: this.sampleRate,
-    } as never)) as TrackResult;
+    return await ctx.runMutation(
+      this.component.mutations.track as never,
+      {
+        dedupeKey: opts.dedupeKey,
+        dimensions: this.dimensions,
+        granularities: this.granularities,
+        name,
+        props: opts.props,
+        sampleRate: this.sampleRate,
+        scope: opts.scope ?? this.scope,
+        sessionRef: opts.sessionRef,
+        subjectRef: opts.subjectRef,
+        ts: opts.ts,
+      } as never,
+    );
   }
 
   /**
@@ -148,33 +156,42 @@ export class AnalyticsClient<TProps extends Props = Props> {
   async metric(
     ctx: QueryCtx,
     name: string,
-    opts: { range?: Range; where?: Where; scope?: string } = {},
+    // eslint-disable-next-line unicorn/prevent-abbreviations -- parameter name is emitted into the published .d.ts
+    opts: { range?: Range; scope?: string; where?: Where } = {},
   ): Promise<MetricResult> {
-    return (await ctx.runQuery(this.component.queries.metric as never, {
-      scope: opts.scope ?? this.scope,
-      name,
-      range: opts.range,
-      where: opts.where,
-    } as never)) as MetricResult;
+    return await ctx.runQuery(
+      this.component.queries.metric as never,
+      {
+        name,
+        range: opts.range,
+        scope: opts.scope ?? this.scope,
+        where: opts.where,
+      } as never,
+    );
   }
 
   /**
    * Top values of one dimension from at most 10000 `day` rollup rows, by count (`limit` default
    * 20, max 100), as `{ rows, truncated }`; `truncated` is `true` when more rows match.
    */
+  // eslint-disable-next-line max-params -- published positional signature; an options object waits for the next major
   async top(
     ctx: QueryCtx,
     name: string,
     dimension: string,
-    opts: { range?: Range; limit?: number; scope?: string } = {},
+    // eslint-disable-next-line unicorn/prevent-abbreviations -- parameter name is emitted into the published .d.ts
+    opts: { limit?: number; range?: Range; scope?: string } = {},
   ): Promise<TopResult> {
-    return (await ctx.runQuery(this.component.queries.top as never, {
-      scope: opts.scope ?? this.scope,
-      name,
-      dimension,
-      range: opts.range,
-      limit: opts.limit,
-    } as never)) as TopResult;
+    return await ctx.runQuery(
+      this.component.queries.top as never,
+      {
+        dimension,
+        limit: opts.limit,
+        name,
+        range: opts.range,
+        scope: opts.scope ?? this.scope,
+      } as never,
+    );
   }
 
   /**
@@ -185,15 +202,24 @@ export class AnalyticsClient<TProps extends Props = Props> {
   async timeseries(
     ctx: QueryCtx,
     name: string,
-    opts: { granularity: Granularity; range: Range; where?: Where; scope?: string },
+    // eslint-disable-next-line unicorn/prevent-abbreviations -- parameter name is emitted into the published .d.ts
+    opts: {
+      granularity: Granularity;
+      range: Range;
+      scope?: string;
+      where?: Where;
+    },
   ): Promise<TimeseriesResult> {
-    return (await ctx.runQuery(this.component.queries.timeseries as never, {
-      scope: opts.scope ?? this.scope,
-      name,
-      granularity: opts.granularity,
-      range: opts.range,
-      where: opts.where,
-    } as never)) as TimeseriesResult;
+    return await ctx.runQuery(
+      this.component.queries.timeseries as never,
+      {
+        granularity: opts.granularity,
+        name,
+        range: opts.range,
+        scope: opts.scope ?? this.scope,
+        where: opts.where,
+      } as never,
+    );
   }
 
   /**
@@ -207,13 +233,17 @@ export class AnalyticsClient<TProps extends Props = Props> {
    */
   async uniques(
     ctx: QueryCtx,
-    opts: { range: Range; granularity: Granularity; scope?: string },
+    // eslint-disable-next-line unicorn/prevent-abbreviations -- parameter name is emitted into the published .d.ts
+    opts: { granularity: Granularity; range: Range; scope?: string },
   ): Promise<UniquesView> {
-    return (await ctx.runQuery(this.component.queries.uniques as never, {
-      scope: opts.scope ?? this.scope,
-      range: opts.range,
-      granularity: opts.granularity,
-    } as never)) as UniquesView;
+    return await ctx.runQuery(
+      this.component.queries.uniques as never,
+      {
+        granularity: opts.granularity,
+        range: opts.range,
+        scope: opts.scope ?? this.scope,
+      } as never,
+    );
   }
 
   /**
@@ -224,13 +254,17 @@ export class AnalyticsClient<TProps extends Props = Props> {
   async funnel(
     ctx: QueryCtx,
     steps: string[],
+    // eslint-disable-next-line unicorn/prevent-abbreviations -- parameter name is emitted into the published .d.ts
     opts: { range: Range; scope?: string },
   ): Promise<FunnelResult> {
-    return (await ctx.runQuery(this.component.queries.funnel as never, {
-      scope: opts.scope ?? this.scope,
-      steps,
-      range: opts.range,
-    } as never)) as FunnelResult;
+    return await ctx.runQuery(
+      this.component.queries.funnel as never,
+      {
+        range: opts.range,
+        scope: opts.scope ?? this.scope,
+        steps,
+      } as never,
+    );
   }
 
   /**
@@ -240,67 +274,86 @@ export class AnalyticsClient<TProps extends Props = Props> {
    */
   async retention(
     ctx: QueryCtx,
+    // eslint-disable-next-line unicorn/prevent-abbreviations -- parameter name is emitted into the published .d.ts
     opts: {
       cohortRange: Range;
-      periods: number;
       granularity?: Granularity;
+      periods: number;
       scope?: string;
     },
   ): Promise<RetentionResult> {
-    return (await ctx.runQuery(this.component.queries.retention as never, {
-      scope: opts.scope ?? this.scope,
-      cohortRange: opts.cohortRange,
-      periods: opts.periods,
-      granularity: opts.granularity,
-    } as never)) as RetentionResult;
+    return await ctx.runQuery(
+      this.component.queries.retention as never,
+      {
+        cohortRange: opts.cohortRange,
+        granularity: opts.granularity,
+        periods: opts.periods,
+        scope: opts.scope ?? this.scope,
+      } as never,
+    );
   }
 
   /**
    * Histogram of a numeric measure: ascending upper-bound bins + overflow, from at most 30000
    * events; `truncated` is `true` when more match.
    */
+  // eslint-disable-next-line max-params -- published positional signature; an options object waits for the next major
   async distribution(
     ctx: QueryCtx,
     name: string,
     measure: string,
-    opts: { buckets: number[]; range?: Range; where?: Where; scope?: string },
+    // eslint-disable-next-line unicorn/prevent-abbreviations -- parameter name is emitted into the published .d.ts
+    opts: { buckets: number[]; range?: Range; scope?: string; where?: Where },
   ): Promise<DistributionView> {
-    return (await ctx.runQuery(this.component.queries.distribution as never, {
-      scope: opts.scope ?? this.scope,
-      name,
-      measure,
-      buckets: opts.buckets,
-      range: opts.range,
-      where: opts.where,
-    } as never)) as DistributionView;
+    return await ctx.runQuery(
+      this.component.queries.distribution as never,
+      {
+        buckets: opts.buckets,
+        measure,
+        name,
+        range: opts.range,
+        scope: opts.scope ?? this.scope,
+        where: opts.where,
+      } as never,
+    );
   }
 
   /** One page of raw events for an event name, newest first; `numItems` is clamped to 1000. */
+  // eslint-disable-next-line max-params -- published positional signature; an options object waits for the next major
   async list(
     ctx: QueryCtx,
     name: string,
     paginationOpts: PaginationOpts,
+    // eslint-disable-next-line unicorn/prevent-abbreviations -- parameter name is emitted into the published .d.ts
     opts: { scope?: string } = {},
   ): Promise<EventPage> {
-    return (await ctx.runQuery(this.component.queries.list as never, {
-      scope: opts.scope ?? this.scope,
-      name,
-      paginationOpts,
-    } as never)) as EventPage;
+    return await ctx.runQuery(
+      this.component.queries.list as never,
+      {
+        name,
+        paginationOpts,
+        scope: opts.scope ?? this.scope,
+      } as never,
+    );
   }
 
   /** One session by `sessionRef`, or `null` when none is stored (never tracked, or pruned). */
   async session(
     ctx: QueryCtx,
     sessionRef: string,
+    // eslint-disable-next-line unicorn/prevent-abbreviations -- parameter name is emitted into the published .d.ts
     opts: { scope?: string } = {},
-  ): Promise<SessionView | null> {
-    return (await ctx.runQuery(this.component.queries.session as never, {
-      scope: opts.scope ?? this.scope,
-      sessionRef,
-    } as never)) as SessionView | null;
+  ): Promise<null | SessionView> {
+    return await ctx.runQuery(
+      this.component.queries.session as never,
+      {
+        scope: opts.scope ?? this.scope,
+        sessionRef,
+      } as never,
+    );
   }
 
+  // eslint-disable-next-line write-good-comments/write-good-comments -- published TSDoc in the .d.ts; rewording it changes the declarations
   /**
    * One page of sessions, newest `startTs` first: all of the scope's, or one `subjectRef`'s, with
    * `startTs` inside the optional inclusive `range`; `numItems` is clamped to 1000.
@@ -308,14 +361,18 @@ export class AnalyticsClient<TProps extends Props = Props> {
   async sessions(
     ctx: QueryCtx,
     paginationOpts: PaginationOpts,
-    opts: { subjectRef?: string; range?: Range; scope?: string } = {},
+    // eslint-disable-next-line unicorn/prevent-abbreviations -- parameter name is emitted into the published .d.ts
+    opts: { range?: Range; scope?: string; subjectRef?: string } = {},
   ): Promise<SessionPage> {
-    return (await ctx.runQuery(this.component.queries.sessions as never, {
-      scope: opts.scope ?? this.scope,
-      subjectRef: opts.subjectRef,
-      range: opts.range,
-      paginationOpts,
-    } as never)) as SessionPage;
+    return await ctx.runQuery(
+      this.component.queries.sessions as never,
+      {
+        paginationOpts,
+        range: opts.range,
+        scope: opts.scope ?? this.scope,
+        subjectRef: opts.subjectRef,
+      } as never,
+    );
   }
 
   /**
@@ -325,6 +382,7 @@ export class AnalyticsClient<TProps extends Props = Props> {
    */
   async configure(
     ctx: MutationCtx,
+    // eslint-disable-next-line unicorn/prevent-abbreviations -- parameter name is emitted into the published .d.ts
     opts: {
       retentionDays?: number;
       /**
@@ -332,15 +390,19 @@ export class AnalyticsClient<TProps extends Props = Props> {
        * samples with the `sampleRate` passed to the `AnalyticsClient` constructor.
        */
       sampleRate?: number;
-      sessionIdleMs?: number;
       scope?: string;
+      sessionIdleMs?: number;
     } = {},
   ): Promise<void> {
-    await ctx.runMutation(this.component.mutations.configure as never, {
-      scope: opts.scope ?? this.scope,
-      retentionDays: opts.retentionDays ?? this.config.retentionDays,
-      sampleRate: opts.sampleRate ?? this.config.sampleRate,
-      sessionIdleMs: opts.sessionIdleMs ?? this.config.sessionIdleMs,
-    } as never);
+    await ctx.runMutation(
+      this.component.mutations.configure as never,
+      {
+        retentionDays: opts.retentionDays ?? this.config.retentionDays,
+        // eslint-disable-next-line @typescript-eslint/no-deprecated -- configure forwards its own published, deprecated option until a major removes it
+        sampleRate: opts.sampleRate ?? this.config.sampleRate,
+        scope: opts.scope ?? this.scope,
+        sessionIdleMs: opts.sessionIdleMs ?? this.config.sessionIdleMs,
+      } as never,
+    );
   }
 }

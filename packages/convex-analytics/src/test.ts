@@ -1,8 +1,9 @@
 /// <reference types="vite/client" />
-import type { TestConvex } from "convex-test";
-import type { GenericSchema, SchemaDefinition } from "convex/server";
-import shardedCounterTest from "@convex-dev/sharded-counter/test";
 import rateLimiterTest from "@convex-dev/rate-limiter/test";
+import shardedCounterTest from "@convex-dev/sharded-counter/test";
+import type { GenericSchema, SchemaDefinition } from "convex/server";
+import type { TestConvex } from "convex-test";
+
 import schema from "./component/schema.js";
 
 const modules = import.meta.glob("./component/**/*.ts");
@@ -24,7 +25,7 @@ const modules = import.meta.glob("./component/**/*.ts");
  */
 export function register(
   t: TestConvex<SchemaDefinition<GenericSchema, boolean>>,
-  name: string = "analytics",
+  name = "analytics",
 ): void {
   t.registerComponent(name, schema, modules);
   t.registerComponent(
@@ -40,4 +41,5 @@ export function register(
 }
 
 /** `register`, plus the component `schema` and `modules` for calling `t.registerComponent` yourself. */
+// eslint-disable-next-line perfectionist/sort-objects -- published ./test default export; its key order (Object.keys) stays as on main
 export default { register, schema, modules };

@@ -1,5 +1,6 @@
-import { describe, it, expect } from "vitest";
-import { bucketStart, bucketSize, tupleKey, valKey } from "../src/shared.js";
+import { describe, expect, it } from "vitest";
+
+import { bucketSize, bucketStart, tupleKey, valueKey } from "../src/shared.js";
 
 describe("shared helpers", () => {
   it("bucketStart truncates to minute, hour and day boundaries", () => {
@@ -10,20 +11,21 @@ describe("shared helpers", () => {
   });
 
   it("bucketSize returns minute/hour/day millis", () => {
-    expect(bucketSize("minute")).toBe(60000);
-    expect(bucketSize("hour")).toBe(3600000);
-    expect(bucketSize("day")).toBe(86400000);
+    expect(bucketSize("minute")).toBe(60_000);
+    expect(bucketSize("hour")).toBe(3_600_000);
+    expect(bucketSize("day")).toBe(86_400_000);
   });
 
   it("tupleKey keeps delimiter-bearing scope/name pairs distinct", () => {
     expect(tupleKey("a:b", "c")).not.toBe(tupleKey("a", "b:c"));
   });
 
-  it("valKey stringifies scalars and maps null to 'null'", () => {
-    expect(valKey("x")).toBe("x");
-    expect(valKey(42)).toBe("42");
-    expect(valKey(true)).toBe("true");
-    expect(valKey(false)).toBe("false");
-    expect(valKey(null)).toBe("null");
+  it("valueKey stringifies scalars and maps null to 'null'", () => {
+    expect(valueKey("x")).toBe("x");
+    expect(valueKey(42)).toBe("42");
+    expect(valueKey(true)).toBe("true");
+    expect(valueKey(false)).toBe("false");
+    // eslint-disable-next-line unicorn/no-null -- null is a Scalar; this test feeds it to valueKey
+    expect(valueKey(null)).toBe("null");
   });
 });

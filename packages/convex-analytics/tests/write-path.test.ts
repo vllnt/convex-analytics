@@ -1,24 +1,36 @@
 /// <reference types="vite/client" />
-import { describe, it, expect } from "vitest";
+import { describe, expect, it } from "vitest";
+
 import { api } from "../src/component/_generated/api.js";
 import schema from "../src/component/schema.js";
-import { initConvexTest } from "./test-helpers.js";
+
+import { defined, initConvexTest } from "./test-helpers.js";
 
 const DAY = Date.UTC(2026, 0, 15, 10, 0, 0);
 
-type Exported = { tables: Array<{ tableName: string; indexes: Array<{ indexDescriptor: string; fields: string[] }> }> };
+type Exported = {
+  tables: {
+    indexes: { fields: string[]; indexDescriptor: string }[];
+    tableName: string;
+  }[];
+};
 
 function indexesOf(table: string): string[] {
-  const exported = JSON.parse((schema as unknown as { export(): string }).export()) as Exported;
-  return exported.tables
-    .find((t) => t.tableName === table)!
+  const exported = JSON.parse(
+    (schema as unknown as { export(): string }).export(),
+  ) as Exported;
+  return defined(exported.tables.find((t) => t.tableName === table))
     .indexes.map((index) => index.indexDescriptor)
     .sort();
 }
 
 describe("write path cost", () => {
   it("keeps only the indexes a query reads", () => {
-    expect(indexesOf("events")).toEqual(["by_dedupe", "by_scope_name_ts", "by_scope_ts"]);
+    expect(indexesOf("events")).toEqual([
+      "by_dedupe",
+      "by_scope_name_ts",
+      "by_scope_ts",
+    ]);
     expect(indexesOf("sessions")).toEqual([
       "by_scope_endTs_lastTs",
       "by_scope_session",
@@ -35,19 +47,37 @@ describe("write path cost", () => {
     const t = initConvexTest();
     for (const plan of ["free", "pro", "pro", "team"]) {
       await t.mutation(api.mutations.track, {
-        scope: "s", name: "e", ts: DAY, props: { plan, region: "eu" },
-        dimensions: ["plan", "region"], granularities: ["day"],
+        dimensions: ["plan", "region"],
+        granularities: ["day"],
+        name: "e",
+        props: { plan, region: "eu" },
+        scope: "s",
+        ts: DAY,
       });
     }
-    const range = { from: DAY - 86400000, to: DAY + 86400000 };
-    expect(
-      (await t.query(api.queries.metric, { scope: "s", name: "e", range, where: { dim: "plan", val: "pro" } })).count,
-    ).toBe(2);
-    expect((await t.query(api.queries.metric, { scope: "s", name: "e", range })).count).toBe(4);
-    expect(
-      (await t.query(api.queries.timeseries, {
-        scope: "s", name: "e", granularity: "day", range, where: { dim: "region", val: "eu" },
-      })).points,
-    ).toEqual([{ bucket: Date.UTC(2026, 0, 15), count: 4 }]);
+    const range = { from: DAY - 86_400_000, to: DAY + 86_400_000 };
+    const metric = await t.query(api.queries.metric, {
+      name: "e",
+      range,
+      scope: "s",
+      where: { dim: "plan", val: "pro" },
+    });
+    expect(metric.count).toBe(2);
+    const metric2 = await t.query(api.queries.metric, {
+      name: "e",
+      range,
+      scope: "s",
+    });
+    expect(metric2.count).toBe(4);
+    const timeseries = await t.query(api.queries.timeseries, {
+      granularity: "day",
+      name: "e",
+      range,
+      scope: "s",
+      where: { dim: "region", val: "eu" },
+    });
+    expect(timeseries.points).toEqual([
+      { bucket: Date.UTC(2026, 0, 15), count: 4 },
+    ]);
   });
 });

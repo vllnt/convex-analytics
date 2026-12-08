@@ -7,32 +7,62 @@
  */
 import { execFileSync } from "node:child_process";
 import { readdirSync } from "node:fs";
+import process from "node:process";
 
 const TASK = "@vllnt/convex-analytics#build";
-const copied = ["README.md", "LICENSE", "llms.txt", ...readdirSync("docs").map((name) => `docs/${name}`)];
+const copied = [
+  "README.md",
+  "LICENSE",
+  "llms.txt",
+  ...readdirSync("docs").map((name) => `docs/${name}`),
+];
 
-const plan = JSON.parse(
-  execFileSync("pnpm", ["exec", "turbo", "run", "build", "--dry=json", "--filter=@vllnt/convex-analytics"], {
-    encoding: "utf8",
-    maxBuffer: 64 * 1024 * 1024,
-  }),
+/** @typedef {{ inputs: Record<string, string>, outputs: string[], taskId: string }} DryRunTask */
+const plan = /** @type {{ tasks: DryRunTask[] }} */ (
+  JSON.parse(
+    execFileSync(
+      "pnpm",
+      [
+        "exec",
+        "turbo",
+        "run",
+        "build",
+        "--dry=json",
+        "--filter=@vllnt/convex-analytics",
+      ],
+      {
+        encoding: "utf8",
+        maxBuffer: 64 * 1024 * 1024,
+      },
+    ),
+  )
 );
 const task = plan.tasks.find((entry) => entry.taskId === TASK);
 if (!task) throw new Error(`turbo dry run has no ${TASK} task`);
 
 /** @param {string} path */
 const isOutput = (path) =>
-  task.outputs.some((glob) => glob === path || (glob.endsWith("/**") && path.startsWith(glob.slice(0, -2))));
+  task.outputs.some(
+    (glob) =>
+      glob === path ||
+      (glob.endsWith("/**") && path.startsWith(glob.slice(0, -2))),
+  );
 
-const failures = [];
-for (const path of copied) {
-  if (!(`../../${path}` in task.inputs)) failures.push(`root ${path} is not a ${TASK} input`);
-  if (!isOutput(path)) failures.push(`copied ${path} is not a ${TASK} output`);
-}
+const failures = copied.flatMap((path) => [
+  ...(`../../${path}` in task.inputs
+    ? []
+    : [`root ${path} is not a ${TASK} input`]),
+  ...(isOutput(path) ? [] : [`copied ${path} is not a ${TASK} output`]),
+]);
 
 if (failures.length > 0) {
-  for (const failure of failures) process.stderr.write(`FAIL ${failure}\n`);
-  process.stderr.write(`Fix: add the root files to ${TASK} inputs and the copies to its outputs in turbo.json.\n`);
-  process.exit(1);
+  process.stderr.write(failures.map((failure) => `FAIL ${failure}\n`).join(""));
+  process.stderr.write(
+    `Fix: add the root files to ${TASK} inputs and the copies to its outputs in turbo.json.\n`,
+  );
+  process.exitCode = 1;
+} else {
+  process.stdout.write(
+    `OK    ${TASK} hashes and caches ${copied.length} copied root files\n`,
+  );
 }
-process.stdout.write(`OK    ${TASK} hashes and caches ${copied.length} copied root files\n`);

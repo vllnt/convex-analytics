@@ -1,11 +1,14 @@
-import { describe, it, expect, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+
 import type { Scalar } from "../src/shared.js";
 import {
-  webDimensions,
-  parseUserAgent,
   geoFromHeaders,
+  parseUserAgent,
   trackPageview,
+  webDimensions,
 } from "../src/web/index.js";
+
+import { defined, range } from "./test-helpers.js";
 
 const CHROME =
   "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36";
@@ -42,7 +45,24 @@ describe("web preset — webDimensions", () => {
   });
 });
 
+// The device rules used to be these regexes; they backtrack quadratically on
+// input with a long run of "android" (code scanning js/polynomial-redos).
+const regexDevice = (ua: string): string => {
+  if (/bot|crawler|spider/i.test(ua)) return "bot";
+  if (/iPhone|Android.*Mobile/i.test(ua)) return "mobile";
+  if (/iPad|Android(?!.*Mobile)/i.test(ua)) return "tablet";
+  return "desktop";
+};
+
 describe("web preset — parseUserAgent", () => {
+  it("returns device, browser and os in main's key order", () => {
+    expect(Object.keys(parseUserAgent(CHROME))).toEqual([
+      "device",
+      "browser",
+      "os",
+    ]);
+  });
+
   it("buckets browsers", () => {
     expect(parseUserAgent(CHROME).browser).toBe("Chrome");
     expect(parseUserAgent(FIREFOX).browser).toBe("Firefox");
@@ -73,15 +93,6 @@ describe("web preset — parseUserAgent", () => {
     expect(parseUserAgent(CHROME).device).toBe("desktop");
   });
 
-  // The device rules used to be these regexes; they backtrack quadratically on
-  // input with many "android" (code scanning js/polynomial-redos).
-  const regexDevice = (ua: string): string => {
-    if (/bot|crawler|spider/i.test(ua)) return "bot";
-    if (/iPhone|Android.*Mobile/i.test(ua)) return "mobile";
-    if (/iPad|Android(?!.*Mobile)/i.test(ua)) return "tablet";
-    return "desktop";
-  };
-
   it("buckets a long repeated 'android' user agent in linear time", () => {
     const slow = "android".repeat(50_000);
     for (const [ua, device] of [
@@ -97,8 +108,18 @@ describe("web preset — parseUserAgent", () => {
 
   it("buckets devices exactly like the former regexes", () => {
     const table = [
-      CHROME, SAFARI, FIREFOX, EDGE, IPHONE, IPAD, ANDROID_PHONE, ANDROID_TABLET, BOT,
-      LINUX_GENERIC, "", "nonsense",
+      CHROME,
+      SAFARI,
+      FIREFOX,
+      EDGE,
+      IPHONE,
+      IPAD,
+      ANDROID_PHONE,
+      ANDROID_TABLET,
+      BOT,
+      LINUX_GENERIC,
+      "",
+      "nonsense",
       "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36",
       "Mozilla/5.0 (Android 14; Mobile; rv:133.0) Gecko/133.0 Firefox/133.0",
       "Mozilla/5.0 (Android 14; Tablet; rv:133.0) Gecko/133.0 Firefox/133.0",
@@ -106,36 +127,88 @@ describe("web preset — parseUserAgent", () => {
       "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1",
       "Mozilla/5.0 (compatible; bingbot/2.0; +http://www.bing.com/bingbot.htm)",
       "Mozilla/5.0 (iPod touch; CPU iPhone OS 17_0 like Mac OS X)",
-      "ANDROID MOBILE", "android mobile", "AnDrOiD x MoBiLe", "mobile android", "androidmobile",
-      "android", "ipad", "IPHONE", "android mobile android", "Android\nMobile", "Android\rMobile",
-      "Android\u2028Mobile", "Android\u2029Mobile", "Android Mobile\nAndroid", "Android\nAndroid Mobile",
-      "Android\u0085Mobile", "Android\tMobile", "\u0130Phone", "\u0130Pad", "Andro\u0130d Mobile",
-      "Android \u212Aobile", "Android Mob\u0131le", "\uFF21ndroid Mobile", "Androi\u0307d Mobile",
+      "ANDROID MOBILE",
+      "android mobile",
+      "AnDrOiD x MoBiLe",
+      "mobile android",
+      "androidmobile",
+      "android",
+      "ipad",
+      "IPHONE",
+      "android mobile android",
+      "Android\nMobile",
+      "Android\rMobile",
+      "Android\u2028Mobile",
+      "Android\u2029Mobile",
+      "Android Mobile\nAndroid",
+      "Android\nAndroid Mobile",
+      "Android\u0085Mobile",
+      "Android\tMobile",
+      "\u0130Phone",
+      "\u0130Pad",
+      "Andro\u0130d Mobile",
+      "Android \u212Aobile",
+      "Android Mob\u0131le",
+      "\uFF21ndroid Mobile",
+      "Androi\u0307d Mobile",
     ];
     for (const ua of table) {
-      expect(parseUserAgent(ua).device, JSON.stringify(ua)).toBe(regexDevice(ua));
+      expect(parseUserAgent(ua).device, JSON.stringify(ua)).toBe(
+        regexDevice(ua),
+      );
     }
     // Seeded fuzz over the tokens that decide the result.
-    const parts = ["android", "ANDROID", "Mobile", "mobile", "iphone", "iPad", "bot", "x", " ",
-      "\n", "\r", "\u2028", "\u2029", "\u0130", "\u212A", "andr", "oid", "mob", "ile"];
+    const parts = [
+      "android",
+      "ANDROID",
+      "Mobile",
+      "mobile",
+      "iphone",
+      "iPad",
+      "bot",
+      "x",
+      " ",
+      "\n",
+      "\r",
+      "\u2028",
+      "\u2029",
+      "\u0130",
+      "\u212A",
+      "andr",
+      "oid",
+      "mob",
+      "ile",
+    ];
     let seed = 42;
     const next = (): number => (seed = (seed * 48_271) % 2_147_483_647);
-    for (let run = 0; run < 5_000; run++) {
-      let ua = "";
-      for (let index = next() % 8; index > 0; index--) ua += parts[next() % parts.length];
-      expect(parseUserAgent(ua).device, JSON.stringify(ua)).toBe(regexDevice(ua));
-    }
+    range(0, 5000).forEach(() => {
+      const ua = range(0, next() % 8)
+        .map(() => parts[next() % parts.length])
+        .join("");
+      expect(parseUserAgent(ua).device, JSON.stringify(ua)).toBe(
+        regexDevice(ua),
+      );
+    });
   });
 });
 
 describe("web preset — geoFromHeaders", () => {
   it("reads Vercel geo headers from a plain record (case-insensitive)", () => {
     const geo = geoFromHeaders({
+      "X-Vercel-IP-City": "San Francisco",
       "X-Vercel-IP-Country": "US",
       "x-vercel-ip-country-region": "CA",
-      "X-Vercel-IP-City": "San Francisco",
     });
-    expect(geo).toEqual({ country: "US", region: "CA", city: "San Francisco" });
+    expect(geo).toEqual({ city: "San Francisco", country: "US", region: "CA" });
+  });
+
+  it("returns country, region and city in main's key order", () => {
+    const geo = geoFromHeaders({
+      "X-Vercel-IP-City": "Paris",
+      "X-Vercel-IP-Country": "FR",
+      "X-Vercel-IP-Country-Region": "IDF",
+    });
+    expect(Object.keys(geo)).toEqual(["country", "region", "city"]);
   });
 
   it("reads Cloudflare country from a Headers instance and omits absent fields", () => {
@@ -156,95 +229,99 @@ describe("web preset — geoFromHeaders", () => {
   });
 });
 
-interface Captured {
+type Captured = {
   ctx: unknown;
   name: string;
   opts: {
-    subjectRef?: string;
-    sessionRef?: string;
-    props?: Record<string, Scalar>;
-    ts?: number;
-    scope?: string;
     dedupeKey?: string;
+    props?: Record<string, Scalar>;
+    scope?: string;
+    sessionRef?: string;
+    subjectRef?: string;
+    ts?: number;
   };
-}
+};
 
 function fakeClient() {
   const calls: Captured[] = [];
   const track = vi.fn(
-    async (ctx: unknown, name: string, opts: Captured["opts"]) => {
-      calls.push({ ctx, name, opts });
-      return "tracked" as const;
+    (ctx: unknown, name: string, options: Captured["opts"]) => {
+      calls.push({ ctx, name, opts: options });
+      return Promise.resolve("tracked" as const);
     },
   );
-  return { client: { track }, calls };
+  return { calls, client: { track } };
 }
 
 describe("web preset — trackPageview", () => {
   it("builds full web props from ua + headers + utm and forwards refs", async () => {
-    const { client, calls } = fakeClient();
+    const { calls, client } = fakeClient();
     const ctx = { marker: true };
     const result = await trackPageview(client, ctx, {
-      subjectRef: "u1",
-      sessionRef: "s1",
+      dedupeKey: "dk",
+      headers: { "X-Vercel-IP-City": "NYC", "X-Vercel-IP-Country": "US" },
       path: "/pricing",
       referrer: "https://google.com",
-      ua: ANDROID_PHONE,
-      headers: { "X-Vercel-IP-Country": "US", "X-Vercel-IP-City": "NYC" },
-      utm: { source: "newsletter", medium: "email", campaign: "launch" },
-      ts: 123,
       scope: "web",
-      dedupeKey: "dk",
+      sessionRef: "s1",
+      subjectRef: "u1",
+      ts: 123,
+      ua: ANDROID_PHONE,
+      utm: { campaign: "launch", medium: "email", source: "newsletter" },
     });
 
     expect(result).toBe("tracked");
     expect(calls).toHaveLength(1);
-    const call = calls[0]!;
+    const call = defined(calls[0]);
     expect(call.ctx).toBe(ctx);
     expect(call.name).toBe("page_view");
     expect(call.opts).toEqual({
-      subjectRef: "u1",
-      sessionRef: "s1",
-      ts: 123,
-      scope: "web",
       dedupeKey: "dk",
       props: {
+        browser: "Chrome",
+        city: "NYC",
+        country: "US",
+        device: "mobile",
+        os: "Android",
         path: "/pricing",
         referrer: "https://google.com",
-        device: "mobile",
-        browser: "Chrome",
-        os: "Android",
-        country: "US",
-        city: "NYC",
-        utmSource: "newsletter",
-        utmMedium: "email",
         utmCampaign: "launch",
+        utmMedium: "email",
+        utmSource: "newsletter",
       },
+      scope: "web",
+      sessionRef: "s1",
+      subjectRef: "u1",
+      ts: 123,
     });
   });
 
   it("omits ua/geo/utm props and optional refs when not provided", async () => {
-    const { client, calls } = fakeClient();
+    const { calls, client } = fakeClient();
     await trackPageview(client, {}, { path: "/" });
-    expect(calls[0]!.opts).toEqual({ props: { path: "/" } });
+    expect(calls[0]?.opts).toEqual({ props: { path: "/" } });
   });
 
   it("includes region when the geo header carries it", async () => {
-    const { client, calls } = fakeClient();
-    await trackPageview(client, {}, {
-      path: "/x",
-      headers: { "CF-IPCountry": "GB", "X-Vercel-IP-Country-Region": "ENG" },
-    });
-    expect(calls[0]!.opts.props).toEqual({
-      path: "/x",
+    const { calls, client } = fakeClient();
+    await trackPageview(
+      client,
+      {},
+      {
+        headers: { "CF-IPCountry": "GB", "X-Vercel-IP-Country-Region": "ENG" },
+        path: "/x",
+      },
+    );
+    expect(calls[0]?.opts.props).toEqual({
       country: "GB",
+      path: "/x",
       region: "ENG",
     });
   });
 
   it("adds only the utm keys that are set", async () => {
-    const { client, calls } = fakeClient();
+    const { calls, client } = fakeClient();
     await trackPageview(client, {}, { path: "/x", utm: { source: "x" } });
-    expect(calls[0]!.opts.props).toEqual({ path: "/x", utmSource: "x" });
+    expect(calls[0]?.opts.props).toEqual({ path: "/x", utmSource: "x" });
   });
 });

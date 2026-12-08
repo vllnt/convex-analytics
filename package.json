@@ -8,7 +8,7 @@
     "preinstall": "node scripts/only-allow-pnpm.mjs",
     "build": "turbo run build --concurrency=2",
     "test": "turbo run test --concurrency=2",
-    "lint": "pnpm check:agents && pnpm check:turbo && pnpm check:package-contents && pnpm check:preinstall && turbo run lint --concurrency=2",
+    "lint": "pnpm check:agents && pnpm check:turbo && pnpm check:package-contents && pnpm check:preinstall && eslint --max-warnings 0 --cache --cache-location node_modules/.cache/eslint/ eslint.config.js scripts && turbo run lint --concurrency=2",
     "typecheck": "turbo run typecheck --concurrency=2",
     "check:turbo": "node scripts/check-turbo-build-cache.mjs",
     "check:package-contents": "bash scripts/test-check-package-contents.sh",
@@ -24,8 +24,9 @@
     "pnpm": ">=10.0.0"
   },
   "devDependencies": {
+    "@types/node": "^26.6.11",
     "@typescript/native": "npm:typescript@7.0.2",
-    "@vllnt/eslint-config": "2.2.0",
+    "@vllnt/eslint-config": "^2.4.0",
     "eslint": "^10.15.0",
     "turbo": "^2.11.13",
     "typescript-eslint": "^8.73.0",
