@@ -58,8 +58,7 @@ type MutationCtx = {
 };
 type QueryCtx = { runQuery: GenericQueryCtx<GenericDataModel>["runQuery"] };
 
-// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- interface vs type alias is part of the published .d.ts
-interface ComponentApi {
+type ComponentApi = {
   mutations: {
     configSet: unknown;
     configure: unknown;
@@ -78,7 +77,7 @@ interface ComponentApi {
     top: unknown;
     uniques: unknown;
   };
-}
+};
 
 const DEFAULT_SCOPE = "default";
 

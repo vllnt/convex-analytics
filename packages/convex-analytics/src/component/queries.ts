@@ -843,7 +843,7 @@ export const session = query({
   returns: v.union(sessionView, v.null()),
 });
 
-type SessionFilter = { scope: string; subjectRef?: string | undefined };
+type SessionFilter = { scope: string; subjectRef?: string };
 
 /** Sessions of the filter that start at `ts` and were created before `creationTime`, newest first. */
 function sessionsAtStart(
