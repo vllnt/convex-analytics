@@ -35,29 +35,38 @@ export const granularitiesValidator = v.array(granularityValidator);
 
 /** A raw event as returned by reads. */
 export const eventView = v.object({
-  _id: v.string(),
   _creationTime: v.number(),
-  scope: v.string(),
-  name: v.string(),
-  subjectRef: v.optional(v.string()),
-  sessionRef: v.optional(v.string()),
-  props: propsValidator,
-  ts: v.number(),
-  seq: v.number(),
+  _id: v.string(),
   dedupeKey: v.optional(v.string()),
+  name: v.string(),
+  props: propsValidator,
+  scope: v.string(),
+  seq: v.number(),
+  sessionRef: v.optional(v.string()),
+  subjectRef: v.optional(v.string()),
+  ts: v.number(),
 });
 
 /** `metric` result: the count, and whether a read cap cut it short. */
-export const metricView = v.object({ count: v.number(), truncated: v.boolean() });
+export const metricView = v.object({
+  count: v.number(),
+  truncated: v.boolean(),
+});
 
 /** A `(value, count)` pair for `top` breakdowns. */
-export const topRow = v.object({ value: v.string(), count: v.number() });
+export const topRow = v.object({ count: v.number(), value: v.string() });
 
 /** `top` result: ranked rows, and whether a read cap cut them short. */
-export const topView = v.object({ rows: v.array(topRow), truncated: v.boolean() });
+export const topView = v.object({
+  rows: v.array(topRow),
+  truncated: v.boolean(),
+});
 
 /** A `(bucket, count)` pair for `timeseries`. */
-export const timeseriesPoint = v.object({ bucket: v.number(), count: v.number() });
+export const timeseriesPoint = v.object({
+  bucket: v.number(),
+  count: v.number(),
+});
 
 /** `timeseries` result: points oldest bucket first, and whether a read cap left out newer buckets. */
 export const timeseriesView = v.object({
@@ -68,27 +77,30 @@ export const timeseriesView = v.object({
 /** DAU/WAU/MAU rollup of distinct subjects, and whether a read cap left out older subjects. */
 export const uniquesView = v.object({
   dau: v.number(),
-  wau: v.number(),
   mau: v.number(),
   trend: v.array(v.object({ bucket: v.number(), uniques: v.number() })),
   truncated: v.boolean(),
+  wau: v.number(),
 });
 
 /** A single funnel step result. */
 export const funnelStep = v.object({
-  name: v.string(),
   count: v.number(),
+  name: v.string(),
   rate: v.number(),
 });
 
 /** `funnel` result: one row per step, and whether a read cap cut a step short. */
-export const funnelView = v.object({ steps: v.array(funnelStep), truncated: v.boolean() });
+export const funnelView = v.object({
+  steps: v.array(funnelStep),
+  truncated: v.boolean(),
+});
 
 /** A single retention cohort row. */
 export const retentionCohort = v.object({
   cohort: v.number(),
-  size: v.number(),
   retained: v.array(v.number()),
+  size: v.number(),
 });
 
 /** `retention` result: cohorts, and whether a read cap cut the subjects short. */
@@ -99,9 +111,9 @@ export const retentionView = v.object({
 
 /** Paginated raw-event page (Convex pagination result shape). */
 export const eventPage = v.object({
-  page: v.array(eventView),
-  isDone: v.boolean(),
   continueCursor: v.string(),
+  isDone: v.boolean(),
+  page: v.array(eventView),
 });
 
 /**
@@ -110,30 +122,33 @@ export const eventPage = v.object({
  * open), and `subjectRef` is the latest one tracked with it.
  */
 export const sessionView = v.object({
-  scope: v.string(),
-  sessionRef: v.string(),
-  subjectRef: v.optional(v.string()),
-  startTs: v.number(),
-  lastTs: v.number(),
   endTs: v.optional(v.number()),
   eventCount: v.number(),
+  lastTs: v.number(),
+  scope: v.string(),
+  sessionRef: v.string(),
+  startTs: v.number(),
+  subjectRef: v.optional(v.string()),
 });
 
 /** Paginated session page (Convex pagination result shape). */
 export const sessionPage = v.object({
-  page: v.array(sessionView),
-  isDone: v.boolean(),
   continueCursor: v.string(),
+  isDone: v.boolean(),
+  page: v.array(sessionView),
 });
 
 /** A single histogram bin: events whose measure falls at or below `upper`. */
-export const distributionBin = v.object({ upper: v.number(), count: v.number() });
+export const distributionBin = v.object({
+  count: v.number(),
+  upper: v.number(),
+});
 
 /** Histogram of a numeric measure: ascending upper-bound bins + an overflow bucket. */
 export const distributionView = v.object({
   bins: v.array(distributionBin),
-  overflow: v.number(),
   count: v.number(),
+  overflow: v.number(),
   sum: v.number(),
   truncated: v.boolean(),
 });
@@ -141,15 +156,15 @@ export const distributionView = v.object({
 /** Stable machine-readable codes carried in `ConvexError.data.code`. */
 export type AnalyticsErrorCode =
   | "EMPTY_STRING"
-  | "STRING_TOO_LONG"
-  | "INVALID_TIMESTAMP"
-  | "INVALID_SAMPLE_RATE"
-  | "INVALID_PROP_KEY"
-  | "INVALID_PROP_VALUE"
+  | "INVALID_BUCKETS"
+  | "INVALID_CONFIG"
   | "INVALID_COUNT"
   | "INVALID_CURSOR"
-  | "INVALID_BUCKETS"
-  | "INVALID_CONFIG";
+  | "INVALID_PROP_KEY"
+  | "INVALID_PROP_VALUE"
+  | "INVALID_SAMPLE_RATE"
+  | "INVALID_TIMESTAMP"
+  | "STRING_TOO_LONG";
 
 /** Typed input error: `ConvexError` whose data is `{ code, message }`. */
 export function invalidInput(
@@ -175,8 +190,15 @@ const REF_LENGTH_CAP = 512;
  * `undefined` passes. Reads and `backfill` skip this check, so rows stored earlier with a
  * longer value stay readable.
  */
-export function assertRefLength(field: string, value: string | undefined): void {
-  if (value !== undefined && value.length > REF_LENGTH_CAP && [...value].length > REF_LENGTH_CAP) {
+export function assertRefLength(
+  field: string,
+  value: string | undefined,
+): void {
+  if (
+    value !== undefined &&
+    value.length > REF_LENGTH_CAP &&
+    Array.from(value).length > REF_LENGTH_CAP
+  ) {
     throw invalidInput(
       "STRING_TOO_LONG",
       `${field} must be at most ${REF_LENGTH_CAP} characters (Unicode code points)`,
@@ -192,7 +214,9 @@ export function assertFiniteTs(field: string, value: number | undefined): void {
 }
 
 /** Reject non-finite `from` / `to` bounds of an optional range. */
-export function assertRange(range: { from?: number; to?: number } | undefined): void {
+export function assertRange(
+  range: undefined | { from?: number; to?: number },
+): void {
   assertFiniteTs("range.from", range?.from);
   assertFiniteTs("range.to", range?.to);
 }
@@ -207,14 +231,23 @@ export function assertCount(field: string, value: number | undefined): void {
 /** Reject a sample rate that is not a finite number in `[0, 1]`. `undefined` passes. */
 export function assertSampleRate(value: number | undefined): void {
   if (value !== undefined && !(value >= 0 && value <= 1)) {
-    throw invalidInput("INVALID_SAMPLE_RATE", "sampleRate must be a number between 0 and 1");
+    throw invalidInput(
+      "INVALID_SAMPLE_RATE",
+      "sampleRate must be a number between 0 and 1",
+    );
   }
 }
 
 /** Reject a config value that is not a positive finite number (`retentionDays`, `sessionIdleMs`). */
-export function assertPositiveConfig(field: string, value: number | undefined): void {
+export function assertPositiveConfig(
+  field: string,
+  value: number | undefined,
+): void {
   if (value !== undefined && !(Number.isFinite(value) && value > 0)) {
-    throw invalidInput("INVALID_CONFIG", `${field} must be a positive finite number`);
+    throw invalidInput(
+      "INVALID_CONFIG",
+      `${field} must be a positive finite number`,
+    );
   }
 }
 
@@ -223,16 +256,19 @@ export function assertPositiveConfig(field: string, value: number | undefined): 
  * so the crons never read a value `configure` refuses. Other keys are stored as given.
  */
 export function assertConfigValue(key: string, value: string): void {
-  const n = value.trim() === "" ? NaN : Number(value);
+  const n = value.trim() === "" ? Number.NaN : Number(value);
   if (key === "retentionDays" || key === "sessionIdleMs") {
     assertPositiveConfig(key, n);
   } else if (key === "sampleRate" && !(n >= 0 && n <= 1)) {
-    throw invalidInput("INVALID_CONFIG", "sampleRate must be a number between 0 and 1");
+    throw invalidInput(
+      "INVALID_CONFIG",
+      "sampleRate must be a number between 0 and 1",
+    );
   }
 }
 
 /** Convex field names: 1-1024 printable ASCII characters, not starting with `$` (or empty). */
-const PROP_KEY = /^(?!\$)[\x20-\x7e]{0,1024}$/;
+const PROP_KEY = /^(?!\$)[\u0020-\u007E]{0,1024}$/;
 
 /**
  * Reject NaN / +/-Infinity numbers and prop keys Convex cannot store (non-ASCII, control
@@ -248,10 +284,16 @@ export function assertProps(props: Record<string, unknown>): void {
       );
     }
     if (value !== null && typeof value === "object") {
-      throw invalidInput("INVALID_PROP_VALUE", `props.${key} must be a scalar, not an object or array`);
+      throw invalidInput(
+        "INVALID_PROP_VALUE",
+        `props.${key} must be a scalar, not an object or array`,
+      );
     }
     if (typeof value === "number" && !Number.isFinite(value)) {
-      throw invalidInput("INVALID_PROP_VALUE", `props.${key} must be a finite number`);
+      throw invalidInput(
+        "INVALID_PROP_VALUE",
+        `props.${key} must be a finite number`,
+      );
     }
   }
 }

@@ -1,58 +1,60 @@
-import { query } from "./_generated/server.js";
-import type { QueryCtx } from "./_generated/server.js";
-import type { Doc } from "./_generated/dataModel.js";
-import { components } from "./_generated/api.js";
-import { v } from "convex/values";
 import { ShardedCounter } from "@convex-dev/sharded-counter";
+import { v } from "convex/values";
+
+import type { Granularity, Scalar } from "../shared.js";
+import { bucketSize, bucketStart, tupleKey, valueKey } from "../shared.js";
+
+import { components } from "./_generated/api.js";
+import type { Doc } from "./_generated/dataModel.js";
+import type { QueryCtx } from "./_generated/server.js";
+import { query } from "./_generated/server.js";
 import {
-  rangeValidator,
-  whereValidator,
-  granularityValidator,
-  metricView,
-  topView,
-  timeseriesView,
-  uniquesView,
-  funnelView,
-  retentionView,
-  eventPage,
-  sessionView,
-  sessionPage,
-  distributionView,
   assertCount,
   assertNonEmpty,
   assertRange,
+  distributionView,
+  eventPage,
+  funnelView,
+  granularityValidator,
   invalidInput,
+  metricView,
+  rangeValidator,
+  retentionView,
+  sessionPage,
+  sessionView,
+  timeseriesView,
+  topView,
+  uniquesView,
+  whereValidator,
 } from "./validators.js";
-import { bucketStart, bucketSize, tupleKey, valKey } from "../shared.js";
-import type { Granularity } from "../shared.js";
 
-const counter = new ShardedCounter(components.shardedCounter as never, {
+const counter = new ShardedCounter(components.shardedCounter, {
   defaultShards: 16,
 });
 
 const TOTAL = "";
 
 /** Most rollup rows one `metric` (rollup path) or `top` call reads. */
-const ROLLUP_READ_CAP = 10000;
+const ROLLUP_READ_CAP = 10_000;
 /** Most subjects one `uniques` call reads. */
-const UNIQUES_SUBJECT_CAP = 10000;
+const UNIQUES_SUBJECT_CAP = 10_000;
 /** Most events one `funnel` call reads per step. */
-const FUNNEL_STEP_CAP = 10000;
+const FUNNEL_STEP_CAP = 10_000;
 /**
  * Most events one `funnel` call reads in total, below Convex's 32,000-document read limit. Its
- * distinct step names share it equally (each also reads the one extra event that sets `truncated`).
+ * distinct step names share it in equal parts (each also reads the one extra event that sets `truncated`).
  */
-const FUNNEL_READ_CAP = 30000;
+const FUNNEL_READ_CAP = 30_000;
 /** Most subjects one `retention` call reads. */
-const RETENTION_SUBJECT_CAP = 10000;
+const RETENTION_SUBJECT_CAP = 10_000;
 /** Most events one `distribution` call reads, below Convex's 32,000-document read limit. */
-const DISTRIBUTION_EVENT_CAP = 30000;
+const DISTRIBUTION_EVENT_CAP = 30_000;
 /** Largest `list` page; a larger `numItems` is clamped to it. */
 const LIST_PAGE_CAP = 1000;
 
 /**
  * Take at most `cap` rows of `query`, in its index order. Reads `cap + 1` so `truncated` is
- * `true` only when more rows exist, not when exactly `cap` rows match.
+ * `true` only when more rows exist, not when `cap` rows match.
  */
 async function takeCapped<T extends object>(
   query: { take(n: number): Promise<T[]> },
@@ -66,26 +68,32 @@ async function takeCapped<T extends object>(
 
 /** Inclusive, bucket-aligned index bounds for an optional range. */
 function bucketBounds(
-  range: { from?: number; to?: number } | undefined,
+  range: undefined | { from?: number; to?: number },
   granularity: Granularity,
-): { lo: number; hi: number } {
+): { hi: number; lo: number } {
   return {
-    lo: range?.from === undefined ? -Infinity : bucketStart(range.from, granularity),
     hi: range?.to === undefined ? Infinity : bucketStart(range.to, granularity),
+    lo:
+      range?.from === undefined
+        ? -Infinity
+        : bucketStart(range.from, granularity),
   };
 }
 
 /** Rollup rows of one `(dim, val)` series with `bucket` inside the range, oldest bucket first. */
 function seriesInRange(
   ctx: QueryCtx,
-  scope: string,
-  name: string,
-  granularity: Granularity,
-  dim: string,
-  val: string,
-  range: { from?: number; to?: number } | undefined,
+  series: {
+    dim: string;
+    granularity: Granularity;
+    name: string;
+    scope: string;
+    value: string;
+  },
+  range: undefined | { from?: number; to?: number },
 ) {
-  const { lo, hi } = bucketBounds(range, granularity);
+  const { dim, granularity, name, scope, value } = series;
+  const { hi, lo } = bucketBounds(range, granularity);
   return ctx.db
     .query("rollups")
     .withIndex("by_scope_name_gran_dim_val_bucket", (q) =>
@@ -94,9 +102,25 @@ function seriesInRange(
         .eq("name", name)
         .eq("granularity", granularity)
         .eq("dim", dim)
-        .eq("val", val)
+        .eq("val", value)
         .gte("bucket", lo)
         .lte("bucket", hi),
+    );
+}
+
+/** Every `day` rollup row of one dimension of `(scope, name)`. */
+function dimensionRows(
+  ctx: QueryCtx,
+  key: { dimension: string; name: string; scope: string },
+) {
+  return ctx.db
+    .query("rollups")
+    .withIndex("by_scope_name_gran_dim_val_bucket", (q) =>
+      q
+        .eq("scope", key.scope)
+        .eq("name", key.name)
+        .eq("granularity", "day")
+        .eq("dim", key.dimension),
     );
 }
 
@@ -106,19 +130,18 @@ function seriesInRange(
  */
 function topRows(
   ctx: QueryCtx,
-  scope: string,
-  name: string,
-  dimension: string,
-  range: { from?: number; to?: number } | undefined,
+  args: {
+    dimension: string;
+    name: string;
+    range?: { from?: number; to?: number };
+    scope: string;
+  },
 ) {
+  const { dimension, name, range, scope } = args;
   if (range?.from === undefined && range?.to === undefined) {
-    return ctx.db
-      .query("rollups")
-      .withIndex("by_scope_name_gran_dim_val_bucket", (q) =>
-        q.eq("scope", scope).eq("name", name).eq("granularity", "day").eq("dim", dimension),
-      );
+    return dimensionRows(ctx, { dimension, name, scope });
   }
-  const { lo, hi } = bucketBounds(range, "day");
+  const { hi, lo } = bucketBounds(range, "day");
   return ctx.db
     .query("rollups")
     .withIndex("by_scope_name_gran_bucket_dim", (q) =>
@@ -137,30 +160,37 @@ function topRows(
  */
 export const metric = query({
   args: {
-    scope: v.string(),
     name: v.string(),
     range: v.optional(rangeValidator),
+    scope: v.string(),
     where: v.optional(whereValidator),
   },
-  returns: metricView,
   handler: async (ctx, args) => {
     assertNonEmpty("scope", args.scope);
     assertNonEmpty("name", args.name);
     assertNonEmpty("where.dim", args.where?.dim);
     assertRange(args.range);
     const dim = args.where ? args.where.dim : TOTAL;
-    const val = args.where ? valKey(args.where.val) : TOTAL;
+    const value = args.where ? valueKey(args.where.val) : TOTAL;
 
     if (!args.range && !args.where) {
-      return { count: await counter.count(ctx, tupleKey(args.scope, args.name)), truncated: false };
+      return {
+        count: await counter.count(ctx, tupleKey(args.scope, args.name)),
+        truncated: false,
+      };
     }
 
     const { rows, truncated } = await takeCapped(
-      seriesInRange(ctx, args.scope, args.name, "day", dim, val, args.range),
+      seriesInRange(
+        ctx,
+        { dim, granularity: "day", name: args.name, scope: args.scope, value },
+        args.range,
+      ),
       ROLLUP_READ_CAP,
     );
     return { count: rows.reduce((total, r) => total + r.count, 0), truncated };
   },
+  returns: metricView,
 });
 
 /**
@@ -169,13 +199,12 @@ export const metric = query({
  */
 export const top = query({
   args: {
-    scope: v.string(),
-    name: v.string(),
     dimension: v.string(),
-    range: v.optional(rangeValidator),
     limit: v.optional(v.number()),
+    name: v.string(),
+    range: v.optional(rangeValidator),
+    scope: v.string(),
   },
-  returns: topView,
   handler: async (ctx, args) => {
     assertNonEmpty("scope", args.scope);
     assertNonEmpty("name", args.name);
@@ -184,7 +213,7 @@ export const top = query({
     assertCount("limit", args.limit);
     const limit = Math.min(args.limit ?? 20, 100);
     const { rows, truncated } = await takeCapped(
-      topRows(ctx, args.scope, args.name, args.dimension, args.range),
+      topRows(ctx, args),
       ROLLUP_READ_CAP,
     );
 
@@ -195,11 +224,12 @@ export const top = query({
     }
 
     const ranked = [...counts.entries()]
-      .map(([value, count]) => ({ value, count }))
+      .map(([value, count]) => ({ count, value }))
       .sort((a, b) => b.count - a.count)
       .slice(0, limit);
     return { rows: ranked, truncated };
   },
+  returns: topView,
 });
 
 /**
@@ -209,13 +239,12 @@ export const top = query({
  */
 export const timeseries = query({
   args: {
-    scope: v.string(),
-    name: v.string(),
     granularity: granularityValidator,
+    name: v.string(),
     range: rangeValidator,
+    scope: v.string(),
     where: v.optional(whereValidator),
   },
-  returns: timeseriesView,
   handler: async (ctx, args) => {
     assertNonEmpty("scope", args.scope);
     assertNonEmpty("name", args.name);
@@ -223,15 +252,60 @@ export const timeseries = query({
     assertRange(args.range);
     const gran: Granularity = args.granularity;
     const dim = args.where ? args.where.dim : TOTAL;
-    const val = args.where ? valKey(args.where.val) : TOTAL;
+    const value = args.where ? valueKey(args.where.val) : TOTAL;
 
     const { rows, truncated } = await takeCapped(
-      seriesInRange(ctx, args.scope, args.name, gran, dim, val, args.range),
+      seriesInRange(
+        ctx,
+        { dim, granularity: gran, name: args.name, scope: args.scope, value },
+        args.range,
+      ),
       ROLLUP_READ_CAP,
     );
-    return { points: rows.map((r) => ({ bucket: r.bucket, count: r.count })), truncated };
+    return {
+      points: rows.map((r) => ({ bucket: r.bucket, count: r.count })),
+      truncated,
+    };
   },
+  returns: timeseriesView,
 });
+
+/**
+ * DAU (mean distinct subjects per `size` bucket), WAU and MAU (subjects last seen in the 7 and 30
+ * days before `to`), and the per-bucket trend, oldest bucket first.
+ */
+function uniquesOf(
+  subjects: readonly { lastSeen: number; subjectRef: string }[],
+  size: number,
+  to: number,
+) {
+  const trendBuckets = new Map<number, Set<string>>();
+  let mau = 0;
+  let wau = 0;
+  const dayMs = 24 * 60 * 60 * 1000;
+  const wauCutoff = to - 7 * dayMs;
+  const mauCutoff = to - 30 * dayMs;
+
+  for (const s of subjects) {
+    mau += s.lastSeen >= mauCutoff ? 1 : 0;
+    wau += s.lastSeen >= wauCutoff ? 1 : 0;
+    const bucket = Math.floor(s.lastSeen / size) * size;
+    const set = trendBuckets.get(bucket) ?? new Set<string>();
+    set.add(s.subjectRef);
+    trendBuckets.set(bucket, set);
+  }
+
+  const trend = [...trendBuckets.entries()]
+    .map(([bucket, set]) => ({ bucket, uniques: set.size }))
+    .sort((a, b) => a.bucket - b.bucket);
+
+  const dau =
+    trend.length > 0
+      ? Math.round(trend.reduce((sum, p) => sum + p.uniques, 0) / trend.length)
+      : 0;
+
+  return { dau, mau, trend, wau };
+}
 
 /**
  * DAU/WAU/MAU distinct-subject counts from the subjects table. Reads at most
@@ -240,11 +314,10 @@ export const timeseries = query({
  */
 export const uniques = query({
   args: {
-    scope: v.string(),
-    range: rangeValidator,
     granularity: granularityValidator,
+    range: rangeValidator,
+    scope: v.string(),
   },
-  returns: uniquesView,
   handler: async (ctx, args) => {
     assertNonEmpty("scope", args.scope);
     assertRange(args.range);
@@ -262,35 +335,133 @@ export const uniques = query({
       UNIQUES_SUBJECT_CAP,
     );
 
-    const size = bucketSize(args.granularity);
-    const trendBuckets = new Map<number, Set<string>>();
-    let mau = 0;
-    let wau = 0;
-    const dayMs = 24 * 60 * 60 * 1000;
-    const wauCutoff = to - 7 * dayMs;
-    const mauCutoff = to - 30 * dayMs;
-
-    for (const s of subjects) {
-      mau += s.lastSeen >= mauCutoff ? 1 : 0;
-      wau += s.lastSeen >= wauCutoff ? 1 : 0;
-      const bucket = Math.floor(s.lastSeen / size) * size;
-      const set = trendBuckets.get(bucket) ?? new Set<string>();
-      set.add(s.subjectRef);
-      trendBuckets.set(bucket, set);
-    }
-
-    const trend = [...trendBuckets.entries()]
-      .map(([bucket, set]) => ({ bucket, uniques: set.size }))
-      .sort((a, b) => a.bucket - b.bucket);
-
-    const dau =
-      trend.length > 0
-        ? Math.round(trend.reduce((sum, p) => sum + p.uniques, 0) / trend.length)
-        : 0;
-
-    return { dau, wau, mau, trend, truncated };
+    return {
+      ...uniquesOf(subjects, bucketSize(args.granularity), to),
+      truncated,
+    };
   },
+  returns: uniquesView,
 });
+
+type Progress = { ts: number; used: Map<string, number> };
+type StepEvents = { timestamps: Map<string, number[]>; truncated: boolean };
+
+/**
+ * Read at most `cap` events of one step name inside the window, oldest first, and group their
+ * timestamps by subject, in index order. Events without a subject are skipped.
+ */
+async function readStep(
+  ctx: QueryCtx,
+  window: { from: number; scope: string; to: number },
+  step: { cap: number; name: string },
+): Promise<StepEvents> {
+  const { from, scope, to } = window;
+  const { rows, truncated } = await takeCapped(
+    ctx.db
+      .query("events")
+      .withIndex("by_scope_name_ts", (q) =>
+        q
+          .eq("scope", scope)
+          .eq("name", step.name)
+          .gte("ts", from)
+          .lte("ts", to),
+      ),
+    step.cap,
+  );
+  // Each subject's timestamps, in index order (oldest first).
+  const timestamps = new Map<string, number[]>();
+  for (const event of rows) {
+    if (event.subjectRef === undefined) continue;
+    const subjectTimestamps = timestamps.get(event.subjectRef) ?? [];
+    subjectTimestamps.push(event.ts);
+    timestamps.set(event.subjectRef, subjectTimestamps);
+  }
+  return { timestamps, truncated };
+}
+
+/** One funnel step: its name and the events read for that name. */
+type StepRead = { events: StepEvents; name: string };
+
+/**
+ * Read each distinct step name once, in parallel; a repeated name shares the first read. The
+ * names share `FUNNEL_READ_CAP` in equal parts, at most `FUNNEL_STEP_CAP` each.
+ */
+async function readSteps(
+  ctx: QueryCtx,
+  window: { from: number; scope: string; to: number },
+  steps: { first: string; rest: readonly string[] },
+): Promise<{ first: StepRead; rest: StepRead[] }> {
+  const cap = Math.min(
+    FUNNEL_STEP_CAP,
+    Math.floor(FUNNEL_READ_CAP / new Set([steps.first, ...steps.rest]).size) -
+      1,
+  );
+  const reads = new Map<string, Promise<StepEvents>>();
+  const read = async (name: string): Promise<StepRead> => {
+    const events = reads.get(name) ?? readStep(ctx, window, { cap, name });
+    reads.set(name, events);
+    return { events: await events, name };
+  };
+  const first = read(steps.first);
+  const rest = Promise.all(steps.rest.map(async (name) => read(name)));
+  return { first: await first, rest: await rest };
+}
+
+/**
+ * The qualified subjects that reach step `name` at or after the time they reached the step
+ * before, using a later event of `name` than any used before. Updates their progress.
+ */
+function advance(
+  qualified: Map<string, Progress>,
+  name: string,
+  times: Map<string, number[]>,
+): Map<string, Progress> {
+  const next = new Map<string, Progress>();
+  for (const [subject, progress] of qualified) {
+    const timestamps = times.get(subject) ?? [];
+    const start = (progress.used.get(name) ?? -1) + 1;
+    const index = timestamps.findIndex(
+      (ts, position) => position >= start && ts >= progress.ts,
+    );
+    const ts = timestamps[index];
+    if (index >= 0 && ts !== undefined) {
+      progress.ts = ts;
+      progress.used.set(name, index);
+      next.set(subject, progress);
+    }
+  }
+  return next;
+}
+
+/** Per step, in order: the count of subjects that reached it and the rate against the first step. */
+function funnelSteps(steps: {
+  first: StepRead;
+  rest: readonly StepRead[];
+}): { count: number; name: string; rate: number }[] {
+  const { first, rest } = steps;
+  // Per qualified subject: the time it reached the last step, and for each step name the
+  // position of the last event used, so a repeated name must use a later event.
+  let qualified = new Map<string, Progress>(
+    [...first.events.timestamps.entries()].flatMap(([subject, timestamps]) =>
+      timestamps
+        .slice(0, 1)
+        .map(
+          (ts) => [subject, { ts, used: new Map([[first.name, 0]]) }] as const,
+        ),
+    ),
+  );
+  const firstCount = qualified.size;
+  const results = [{ count: firstCount, name: first.name, rate: 1 }];
+  for (const { events, name } of rest) {
+    qualified = advance(qualified, name, events.timestamps);
+    results.push({
+      count: qualified.size,
+      name,
+      rate: firstCount > 0 ? qualified.size / firstCount : 0,
+    });
+  }
+  return results;
+}
 
 /**
  * Ordered step conversion over raw events, keyed by subjectRef. Each distinct step name is read
@@ -299,13 +470,13 @@ export const uniques = query({
  */
 export const funnel = query({
   args: {
+    range: rangeValidator,
     scope: v.string(),
     steps: v.array(v.string()),
-    range: rangeValidator,
   },
-  returns: funnelView,
   handler: async (ctx, args) => {
-    if (args.steps.length < 2) {
+    const [first, ...rest] = args.steps;
+    if (first === undefined || rest.length === 0) {
       throw new Error("Funnel requires at least 2 steps");
     }
     assertNonEmpty("scope", args.scope);
@@ -315,71 +486,57 @@ export const funnel = query({
     const to = args.range.to ?? now;
     const from = args.range.from ?? to - 30 * 24 * 60 * 60 * 1000;
 
-    const names = [...new Set(args.steps)];
-    const perName = Math.min(FUNNEL_STEP_CAP, Math.floor(FUNNEL_READ_CAP / names.length) - 1);
-    const byName = new Map(
-      await Promise.all(
-        names.map(async (name) => {
-          const { rows, truncated } = await takeCapped(
-            ctx.db
-              .query("events")
-              .withIndex("by_scope_name_ts", (q) =>
-                q.eq("scope", args.scope).eq("name", name).gte("ts", from).lte("ts", to),
-              ),
-            perName,
-          );
-          // Each subject's timestamps, in index order (oldest first).
-          const timestamps = new Map<string, number[]>();
-          for (const event of rows) {
-            if (event.subjectRef === undefined) continue;
-            const subjectTimestamps = timestamps.get(event.subjectRef) ?? [];
-            subjectTimestamps.push(event.ts);
-            timestamps.set(event.subjectRef, subjectTimestamps);
-          }
-          return [name, { timestamps, truncated }] as const;
-        }),
+    const steps = await readSteps(
+      ctx,
+      { from, scope: args.scope, to },
+      { first, rest },
+    );
+
+    return {
+      steps: funnelSteps(steps),
+      truncated: [steps.first, ...steps.rest].some(
+        (step) => step.events.truncated,
       ),
-    );
-
-    // Per qualified subject: the time it reached the last step, and for each step name the
-    // position of the last event used, so a repeated name must use a later event.
-    type Progress = { ts: number; used: Map<string, number> };
-    const first = args.steps[0]!;
-    let qualified = new Map<string, Progress>(
-      [...byName.get(first)!.timestamps.entries()].map(([subject, timestamps]) => [
-        subject,
-        { ts: timestamps[0]!, used: new Map([[first, 0]]) },
-      ]),
-    );
-    const firstCount = qualified.size;
-    const results: Array<{ name: string; count: number; rate: number }> = [
-      { name: first, count: firstCount, rate: 1 },
-    ];
-
-    for (const name of args.steps.slice(1)) {
-      const thisTimes = byName.get(name)!.timestamps;
-      const next = new Map<string, Progress>();
-      for (const [subject, progress] of qualified) {
-        const timestamps = thisTimes.get(subject) ?? [];
-        let index = (progress.used.get(name) ?? -1) + 1;
-        while (index < timestamps.length && timestamps[index]! < progress.ts) index++;
-        if (index < timestamps.length) {
-          progress.ts = timestamps[index]!;
-          progress.used.set(name, index);
-          next.set(subject, progress);
-        }
-      }
-      results.push({
-        name,
-        count: next.size,
-        rate: firstCount > 0 ? next.size / firstCount : 0,
-      });
-      qualified = next;
-    }
-
-    return { steps: results, truncated: [...byName.values()].some((s) => s.truncated) };
+    };
   },
+  returns: funnelView,
 });
+
+/**
+ * Group subjects into cohorts by first-seen bucket, oldest first, with the share of each cohort
+ * last seen in each of the `periods` buckets after it.
+ */
+function cohortsOf(
+  subjects: readonly { firstSeen: number; lastSeen: number }[],
+  size: number,
+  periods: number,
+) {
+  const cohortMap = new Map<
+    number,
+    { firstSeen: number; lastSeen: number }[]
+  >();
+  for (const s of subjects) {
+    const cohort = Math.floor(s.firstSeen / size) * size;
+    const list = cohortMap.get(cohort) ?? [];
+    list.push({ firstSeen: s.firstSeen, lastSeen: s.lastSeen });
+    cohortMap.set(cohort, list);
+  }
+
+  return [...cohortMap.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([cohort, members]) => ({
+      cohort,
+      retained: Array.from({ length: periods }, (_, index) => {
+        const periodStart = cohort + (index + 1) * size;
+        const periodEnd = periodStart + size;
+        const count = members.filter(
+          (m) => m.lastSeen >= periodStart && m.lastSeen < periodEnd,
+        ).length;
+        return count / members.length;
+      }),
+      size: members.length,
+    }));
+}
 
 /**
  * Cohort return rates by first-seen period, from at most `RETENTION_SUBJECT_CAP` subjects (earliest
@@ -387,12 +544,11 @@ export const funnel = query({
  */
 export const retention = query({
   args: {
-    scope: v.string(),
     cohortRange: rangeValidator,
-    periods: v.number(),
     granularity: v.optional(granularityValidator),
+    periods: v.number(),
+    scope: v.string(),
   },
-  returns: retentionView,
   handler: async (ctx, args) => {
     assertNonEmpty("scope", args.scope);
     assertRange(args.cohortRange);
@@ -413,35 +569,55 @@ export const retention = query({
       RETENTION_SUBJECT_CAP,
     );
 
-    const cohortMap = new Map<
-      number,
-      Array<{ firstSeen: number; lastSeen: number }>
-    >();
-    for (const s of subjects) {
-      const cohort = Math.floor(s.firstSeen / size) * size;
-      const list = cohortMap.get(cohort) ?? [];
-      list.push({ firstSeen: s.firstSeen, lastSeen: s.lastSeen });
-      cohortMap.set(cohort, list);
-    }
-
-    const cohorts = [...cohortMap.entries()]
-      .sort((a, b) => a[0] - b[0])
-      .map(([cohort, members]) => {
-        const retained: number[] = [];
-        for (let p = 1; p <= periods; p++) {
-          const periodStart = cohort + p * size;
-          const periodEnd = periodStart + size;
-          let count = 0;
-          for (const m of members) {
-            if (m.lastSeen >= periodStart && m.lastSeen < periodEnd) count++;
-          }
-          retained.push(count / members.length);
-        }
-        return { cohort, size: members.length, retained };
-      });
-    return { cohorts, truncated };
+    return { cohorts: cohortsOf(subjects, size, periods), truncated };
   },
+  returns: retentionView,
 });
+
+/** Whether `props` has the `where` dimension at the `where` value; true without `where`. */
+function matchesWhere(
+  props: Record<string, Scalar>,
+  where: undefined | { dim: string; val: Scalar },
+): boolean {
+  if (!where) return true;
+  const pv = props[where.dim];
+  return pv !== undefined && valueKey(pv) === valueKey(where.val);
+}
+
+/**
+ * Bin the numeric `measure` of each event that matches `where` into ascending upper-bound bins;
+ * values above the last bound count as `overflow`. Non-numeric values are skipped.
+ */
+function histogram(
+  events: readonly { props: Record<string, Scalar> }[],
+  args: {
+    buckets: number[];
+    measure: string;
+    where?: { dim: string; val: Scalar };
+  },
+) {
+  const { buckets, measure, where } = args;
+  const bins = [...buckets]
+    .sort((a, b) => a - b)
+    .map((upper) => ({ count: 0, upper }));
+  let overflow = 0;
+  let count = 0;
+  let sum = 0;
+  for (const e of events) {
+    if (!matchesWhere(e.props, where)) continue;
+    const m = e.props[measure];
+    if (typeof m !== "number") continue;
+    count += 1;
+    sum += m;
+    const bin = bins.find((b) => m <= b.upper);
+    if (bin) {
+      bin.count += 1;
+    } else {
+      overflow += 1;
+    }
+  }
+  return { bins, count, overflow, sum };
+}
 
 /**
  * Histogram of a numeric measure over raw events: ascending upper-bound bins +
@@ -454,14 +630,13 @@ export const retention = query({
  */
 export const distribution = query({
   args: {
-    scope: v.string(),
-    name: v.string(),
-    measure: v.string(),
     buckets: v.array(v.number()),
+    measure: v.string(),
+    name: v.string(),
     range: v.optional(rangeValidator),
+    scope: v.string(),
     where: v.optional(whereValidator),
   },
-  returns: distributionView,
   handler: async (ctx, args) => {
     assertNonEmpty("scope", args.scope);
     assertNonEmpty("name", args.name);
@@ -471,12 +646,6 @@ export const distribution = query({
     if (!args.buckets.every(Number.isFinite)) {
       throw invalidInput("INVALID_BUCKETS", "buckets must be finite numbers");
     }
-    const bins = [...args.buckets]
-      .sort((a, b) => a - b)
-      .map((upper) => ({ upper, count: 0 }));
-    let overflow = 0;
-    let count = 0;
-    let sum = 0;
 
     const now = Date.now();
     const to = args.range?.to ?? now;
@@ -486,31 +655,21 @@ export const distribution = query({
       ctx.db
         .query("events")
         .withIndex("by_scope_name_ts", (q) =>
-          q.eq("scope", args.scope).eq("name", args.name).gte("ts", from).lte("ts", to),
+          q
+            .eq("scope", args.scope)
+            .eq("name", args.name)
+            .gte("ts", from)
+            .lte("ts", to),
         ),
       DISTRIBUTION_EVENT_CAP,
     );
 
-    for (const e of events) {
-      if (args.where) {
-        const pv = e.props[args.where.dim];
-        if (pv === undefined || valKey(pv) !== valKey(args.where.val)) continue;
-      }
-      const m = e.props[args.measure];
-      if (typeof m !== "number") continue;
-      count += 1;
-      sum += m;
-      const bin = bins.find((b) => m <= b.upper);
-      if (bin) {
-        bin.count += 1;
-      } else {
-        overflow += 1;
-      }
-    }
-
-    return { bins, overflow, count, sum, truncated };
+    return { ...histogram(events, args), truncated };
   },
+  returns: distributionView,
 });
+
+type Cursor = { creationTime?: number; ts: number };
 
 /**
  * Parse a `list` or `sessions` cursor: `"<ts>:<_creationTime>"` of the last row returned, or the
@@ -518,30 +677,123 @@ export const distribution = query({
  * of a finite number, so `""`, blank and malformed cursors are rejected instead of restarting.
  */
 function parseCursor(
-  cursor: string | null,
+  cursor: null | string,
   verb: "list" | "sessions" = "list",
-): { ts: number; creationTime?: number } | null {
+): Cursor | null {
   if (cursor === null) return null;
   const parts = cursor.split(":");
   const numbers = parts.map(Number);
   const valid =
     parts.length <= 2 &&
-    numbers.every((n, i) => Number.isFinite(n) && String(n) === parts[i]);
-  if (!valid) throw invalidInput("INVALID_CURSOR", `cursor is not a value returned by ${verb}`);
-  return { ts: numbers[0]!, creationTime: numbers[1] };
+    numbers.every(
+      (n, index) => Number.isFinite(n) && String(n) === parts[index],
+    );
+  const [ts, creationTime] = numbers;
+  if (!valid || ts === undefined)
+    throw invalidInput(
+      "INVALID_CURSOR",
+      `cursor is not a value returned by ${verb}`,
+    );
+  return creationTime === undefined ? { ts } : { creationTime, ts };
+}
+
+/**
+ * The first `numItems` rows, whether more exist, and the cursor of the last row returned:
+ * `"<cursorTs>:<_creationTime>"`, or `""` for an empty page.
+ */
+function pageOf<T extends { _creationTime: number }>(
+  rows: T[],
+  numItems: number,
+  cursorTs: (row: T) => number,
+) {
+  const hasMore = rows.length > numItems;
+  const page = hasMore ? rows.slice(0, numItems) : rows;
+  const last = page.at(-1);
+  return {
+    continueCursor: last ? `${cursorTs(last)}:${last._creationTime}` : "",
+    isDone: !hasMore,
+    page,
+  };
+}
+
+/** Events of `(scope, name)` at `ts` created before `creationTime`, newest first. */
+async function eventsAtTs(
+  ctx: QueryCtx,
+  args: { name: string; scope: string },
+  at: { creationTime: number; limit: number; ts: number },
+): Promise<Doc<"events">[]> {
+  const { creationTime, limit, ts } = at;
+  return await ctx.db
+    .query("events")
+    .withIndex("by_scope_name_ts", (q) =>
+      q
+        .eq("scope", args.scope)
+        .eq("name", args.name)
+        .eq("ts", ts)
+        .lt("_creationTime", creationTime),
+    )
+    .order("desc")
+    .take(limit);
+}
+
+/**
+ * Events of `(scope, name)` after `after`, newest first, at most `numItems + 1`: first the events
+ * at the cursor's `ts` created before it, then the events below that `ts`.
+ */
+async function readEvents(
+  ctx: QueryCtx,
+  args: { name: string; scope: string },
+  page: { after: Cursor | null; numItems: number },
+): Promise<Doc<"events">[]> {
+  const { after, numItems } = page;
+  let rows: Doc<"events">[] = [];
+  if (after?.creationTime !== undefined) {
+    rows = await eventsAtTs(ctx, args, {
+      creationTime: after.creationTime,
+      limit: numItems + 1,
+      ts: after.ts,
+    });
+  }
+  if (rows.length <= numItems) {
+    const older = await ctx.db
+      .query("events")
+      .withIndex("by_scope_name_ts", (q) => {
+        const base = q.eq("scope", args.scope).eq("name", args.name);
+        return after === null ? base : base.lt("ts", after.ts);
+      })
+      .order("desc")
+      .take(numItems + 1 - rows.length);
+    rows = rows.concat(older);
+  }
+  return rows;
+}
+
+/** Project a stored event row to its public view. */
+function toEventView(e: Doc<"events">) {
+  return {
+    _creationTime: e._creationTime,
+    _id: e._id,
+    ...(e.dedupeKey === undefined ? {} : { dedupeKey: e.dedupeKey }),
+    name: e.name,
+    props: e.props,
+    scope: e.scope,
+    seq: e.seq,
+    ...(e.sessionRef === undefined ? {} : { sessionRef: e.sessionRef }),
+    ...(e.subjectRef === undefined ? {} : { subjectRef: e.subjectRef }),
+    ts: e.ts,
+  };
 }
 
 /** Paginated raw events for an event name, newest first; `numItems` is clamped to `LIST_PAGE_CAP`. */
 export const list = query({
   args: {
-    scope: v.string(),
     name: v.string(),
     paginationOpts: v.object({
-      numItems: v.number(),
       cursor: v.union(v.string(), v.null()),
+      numItems: v.number(),
     }),
+    scope: v.string(),
   },
-  returns: eventPage,
   handler: async (ctx, args) => {
     // `.paginate()` is not supported inside a Convex component, so paginate manually,
     // newest first, on `by_scope_name_ts` (whose last key is the implicit `_creationTime`).
@@ -554,72 +806,29 @@ export const list = query({
     assertCount("numItems", args.paginationOpts.numItems);
     const numItems = Math.min(args.paginationOpts.numItems, LIST_PAGE_CAP);
     const after = parseCursor(cursor);
-    let rows: Doc<"events">[] = [];
-    if (after?.creationTime !== undefined) {
-      const { ts, creationTime } = after;
-      rows = await ctx.db
-        .query("events")
-        .withIndex("by_scope_name_ts", (q) =>
-          q
-            .eq("scope", args.scope)
-            .eq("name", args.name)
-            .eq("ts", ts)
-            .lt("_creationTime", creationTime),
-        )
-        .order("desc")
-        .take(numItems + 1);
-    }
-    if (rows.length <= numItems) {
-      const older = await ctx.db
-        .query("events")
-        .withIndex("by_scope_name_ts", (q) => {
-          const base = q.eq("scope", args.scope).eq("name", args.name);
-          return after !== null ? base.lt("ts", after.ts) : base;
-        })
-        .order("desc")
-        .take(numItems + 1 - rows.length);
-      rows = rows.concat(older);
-    }
-
-    const hasMore = rows.length > numItems;
-    const page = hasMore ? rows.slice(0, numItems) : rows;
-    const last = page.length > 0 ? page[page.length - 1]! : null;
-    return {
-      page: page.map((e) => ({
-        _id: e._id as string,
-        _creationTime: e._creationTime,
-        scope: e.scope,
-        name: e.name,
-        subjectRef: e.subjectRef,
-        sessionRef: e.sessionRef,
-        props: e.props,
-        ts: e.ts,
-        seq: e.seq,
-        dedupeKey: e.dedupeKey,
-      })),
-      isDone: !hasMore,
-      continueCursor: last ? `${last.ts}:${last._creationTime}` : "",
-    };
+    const rows = await readEvents(ctx, args, { after, numItems });
+    const result = pageOf(rows, numItems, (e) => e.ts);
+    return { ...result, page: result.page.map(toEventView) };
   },
+  returns: eventPage,
 });
 
 /** Project a stored session row to its public view. */
 function toSessionView(s: Doc<"sessions">) {
   return {
+    ...(s.endTs === undefined ? {} : { endTs: s.endTs }),
+    eventCount: s.eventCount,
+    lastTs: s.lastTs,
     scope: s.scope,
     sessionRef: s.sessionRef,
-    subjectRef: s.subjectRef,
     startTs: s.startTs,
-    lastTs: s.lastTs,
-    endTs: s.endTs,
-    eventCount: s.eventCount,
+    ...(s.subjectRef === undefined ? {} : { subjectRef: s.subjectRef }),
   };
 }
 
 /** One session by `sessionRef`, or `null` when none is stored (never tracked, or pruned). */
 export const session = query({
   args: { scope: v.string(), sessionRef: v.string() },
-  returns: v.union(sessionView, v.null()),
   handler: async (ctx, args) => {
     assertNonEmpty("scope", args.scope);
     assertNonEmpty("sessionRef", args.sessionRef);
@@ -631,7 +840,97 @@ export const session = query({
       .unique();
     return row === null ? null : toSessionView(row);
   },
+  returns: v.union(sessionView, v.null()),
 });
+
+type SessionFilter = { scope: string; subjectRef?: string };
+
+/** Sessions of the filter that start at `ts` and were created before `creationTime`, newest first. */
+function sessionsAtStart(
+  ctx: QueryCtx,
+  filter: SessionFilter,
+  at: { creationTime: number; ts: number },
+) {
+  const { scope, subjectRef } = filter;
+  const { creationTime, ts } = at;
+  return subjectRef === undefined
+    ? ctx.db
+        .query("sessions")
+        .withIndex("by_scope_startTs", (q) =>
+          q
+            .eq("scope", scope)
+            .eq("startTs", ts)
+            .lt("_creationTime", creationTime),
+        )
+    : ctx.db
+        .query("sessions")
+        .withIndex("by_scope_subject_startTs", (q) =>
+          q
+            .eq("scope", scope)
+            .eq("subjectRef", subjectRef)
+            .eq("startTs", ts)
+            .lt("_creationTime", creationTime),
+        );
+}
+
+/**
+ * Sessions of the filter that start at or after `lo` and below `below` (once paging) or up to and
+ * including `hi`.
+ */
+function sessionsBefore(
+  ctx: QueryCtx,
+  filter: SessionFilter,
+  bounds: { below?: number; hi: number; lo: number },
+) {
+  const { scope, subjectRef } = filter;
+  const { below, hi, lo } = bounds;
+  return subjectRef === undefined
+    ? ctx.db.query("sessions").withIndex("by_scope_startTs", (q) => {
+        const from = q.eq("scope", scope).gte("startTs", lo);
+        return below === undefined
+          ? from.lte("startTs", hi)
+          : from.lt("startTs", below);
+      })
+    : ctx.db.query("sessions").withIndex("by_scope_subject_startTs", (q) => {
+        const from = q
+          .eq("scope", scope)
+          .eq("subjectRef", subjectRef)
+          .gte("startTs", lo);
+        return below === undefined
+          ? from.lte("startTs", hi)
+          : from.lt("startTs", below);
+      });
+}
+
+/** Sessions after `after`, newest `startTs` first, at most `numItems + 1`. */
+async function readSessions(
+  ctx: QueryCtx,
+  args: SessionFilter & { range?: { from?: number; to?: number } },
+  page: { after: Cursor | null; numItems: number },
+): Promise<Doc<"sessions">[]> {
+  const { after, numItems } = page;
+  let rows: Doc<"sessions">[] = [];
+  if (after?.creationTime !== undefined) {
+    rows = await sessionsAtStart(ctx, args, {
+      creationTime: after.creationTime,
+      ts: after.ts,
+    })
+      .order("desc")
+      .take(numItems + 1);
+  }
+  if (rows.length <= numItems) {
+    const older = sessionsBefore(ctx, args, {
+      // Below the cursor's `startTs` once paging, otherwise up to and including `range.to`.
+      ...(after === null ? {} : { below: after.ts }),
+      hi: args.range?.to ?? Infinity,
+      lo: args.range?.from ?? -Infinity,
+    });
+    rows = rows.concat(
+      await older.order("desc").take(numItems + 1 - rows.length),
+    );
+  }
+  return rows;
+}
 
 /**
  * Sessions of a scope, or of one `subjectRef`, newest `startTs` first, with `startTs` inside the
@@ -641,15 +940,14 @@ export const session = query({
  */
 export const sessions = query({
   args: {
+    paginationOpts: v.object({
+      cursor: v.union(v.string(), v.null()),
+      numItems: v.number(),
+    }),
+    range: v.optional(rangeValidator),
     scope: v.string(),
     subjectRef: v.optional(v.string()),
-    range: v.optional(rangeValidator),
-    paginationOpts: v.object({
-      numItems: v.number(),
-      cursor: v.union(v.string(), v.null()),
-    }),
   },
-  returns: sessionPage,
   handler: async (ctx, args) => {
     assertNonEmpty("scope", args.scope);
     assertNonEmpty("subjectRef", args.subjectRef);
@@ -657,58 +955,16 @@ export const sessions = query({
     assertCount("numItems", args.paginationOpts.numItems);
     const numItems = Math.min(args.paginationOpts.numItems, LIST_PAGE_CAP);
     const after = parseCursor(args.paginationOpts.cursor, "sessions");
-    const { scope, subjectRef } = args;
-    const lo = args.range?.from ?? -Infinity;
-    // Below the cursor's `startTs` once paging, otherwise up to and including `range.to`.
-    const below = after?.ts;
-    const hi = args.range?.to ?? Infinity;
-
-    let rows: Doc<"sessions">[] = [];
-    if (after?.creationTime !== undefined) {
-      const { ts, creationTime } = after;
-      const sameStart =
-        subjectRef === undefined
-          ? ctx.db.query("sessions").withIndex("by_scope_startTs", (q) =>
-              q.eq("scope", scope).eq("startTs", ts).lt("_creationTime", creationTime),
-            )
-          : ctx.db.query("sessions").withIndex("by_scope_subject_startTs", (q) =>
-              q
-                .eq("scope", scope)
-                .eq("subjectRef", subjectRef)
-                .eq("startTs", ts)
-                .lt("_creationTime", creationTime),
-            );
-      rows = await sameStart.order("desc").take(numItems + 1);
-    }
-    if (rows.length <= numItems) {
-      const older =
-        subjectRef === undefined
-          ? ctx.db.query("sessions").withIndex("by_scope_startTs", (q) => {
-              const from = q.eq("scope", scope).gte("startTs", lo);
-              return below === undefined ? from.lte("startTs", hi) : from.lt("startTs", below);
-            })
-          : ctx.db.query("sessions").withIndex("by_scope_subject_startTs", (q) => {
-              const from = q.eq("scope", scope).eq("subjectRef", subjectRef).gte("startTs", lo);
-              return below === undefined ? from.lte("startTs", hi) : from.lt("startTs", below);
-            });
-      rows = rows.concat(await older.order("desc").take(numItems + 1 - rows.length));
-    }
-
-    const hasMore = rows.length > numItems;
-    const page = hasMore ? rows.slice(0, numItems) : rows;
-    const last = page.length > 0 ? page[page.length - 1]! : null;
-    return {
-      page: page.map(toSessionView),
-      isDone: !hasMore,
-      continueCursor: last ? `${last.startTs}:${last._creationTime}` : "",
-    };
+    const rows = await readSessions(ctx, args, { after, numItems });
+    const result = pageOf(rows, numItems, (s) => s.startTs);
+    return { ...result, page: result.page.map(toSessionView) };
   },
+  returns: sessionPage,
 });
 
 /** Read a single config value for a scope. */
 export const configGet = query({
-  args: { scope: v.string(), key: v.string() },
-  returns: v.union(v.string(), v.null()),
+  args: { key: v.string(), scope: v.string() },
   handler: async (ctx, args) => {
     const entry = await ctx.db
       .query("config")
@@ -718,4 +974,5 @@ export const configGet = query({
       .unique();
     return entry?.value ?? null;
   },
+  returns: v.union(v.string(), v.null()),
 });

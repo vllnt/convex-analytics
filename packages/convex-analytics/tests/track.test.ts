@@ -1,7 +1,14 @@
 /// <reference types="vite/client" />
-import { describe, it, expect, vi, afterEach } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
 import { api, internal } from "../src/component/_generated/api.js";
-import { initConvexTest } from "./test-helpers.js";
+
+import {
+  FIRST_CURSOR,
+  initConvexTest,
+  inSequence,
+  range,
+} from "./test-helpers.js";
 
 const DAY = Date.UTC(2026, 0, 15, 10, 0, 0);
 
@@ -13,120 +20,159 @@ describe("track — rollup-on-write", () => {
   it("inserts raw event, bumps total counter, rolls up declared dims (hour+day)", async () => {
     const t = initConvexTest();
     const result = await t.mutation(api.mutations.track, {
-      scope: "default",
-      name: "signup",
-      subjectRef: "u1",
-      props: { plan: "pro", source: "ad" },
-      ts: DAY,
       dimensions: ["plan", "source"],
       granularities: ["hour", "day"],
+      name: "signup",
+      props: { plan: "pro", source: "ad" },
+      scope: "default",
+      subjectRef: "u1",
+      ts: DAY,
     });
     expect(result).toBe("tracked");
 
-    expect((await t.query(api.queries.metric, { scope: "default", name: "signup" })).count).toBe(1);
-    expect(
-      (await t.query(api.queries.metric, {
-        scope: "default",
-        name: "signup",
-        where: { dim: "plan", val: "pro" },
-      })).count,
-    ).toBe(1);
-    expect(
-      (await t.query(api.queries.top, { scope: "default", name: "signup", dimension: "source" })).rows,
-    ).toEqual([{ value: "ad", count: 1 }]);
+    const metric = await t.query(api.queries.metric, {
+      name: "signup",
+      scope: "default",
+    });
+    expect(metric.count).toBe(1);
+    const metric2 = await t.query(api.queries.metric, {
+      name: "signup",
+      scope: "default",
+      where: { dim: "plan", val: "pro" },
+    });
+    expect(metric2.count).toBe(1);
+    const top = await t.query(api.queries.top, {
+      dimension: "source",
+      name: "signup",
+      scope: "default",
+    });
+    expect(top.rows).toEqual([{ count: 1, value: "ad" }]);
 
     const hourly = await t.query(api.queries.timeseries, {
-      scope: "default",
-      name: "signup",
       granularity: "hour",
+      name: "signup",
       range: {},
+      scope: "default",
     });
     expect(hourly.points).toHaveLength(1);
-    expect(hourly.points[0]!.count).toBe(1);
+    expect(hourly.points[0]?.count).toBe(1);
   });
 
   it("defaults ts to now, props to {}, granularities to [day] when empty", async () => {
     const t = initConvexTest();
     const before = Date.now();
     const r = await t.mutation(api.mutations.track, {
-      scope: "s",
-      name: "ping",
       dimensions: [],
       granularities: [],
+      name: "ping",
+      scope: "s",
     });
     expect(r).toBe("tracked");
     const page = await t.query(api.queries.list, {
-      scope: "s",
       name: "ping",
-      paginationOpts: { numItems: 10, cursor: null },
+      paginationOpts: { cursor: FIRST_CURSOR, numItems: 10 },
+      scope: "s",
     });
     expect(page.page).toHaveLength(1);
-    expect(page.page[0]!.props).toEqual({});
-    expect(page.page[0]!.ts).toBeGreaterThanOrEqual(before);
+    expect(page.page[0]?.props).toEqual({});
+    expect(page.page[0]?.ts).toBeGreaterThanOrEqual(before);
   });
 
   it("upserts a subject (firstSeen/lastSeen/eventCount) across two events", async () => {
     const t = initConvexTest();
     await t.mutation(api.mutations.track, {
-      scope: "default", name: "e", subjectRef: "u1", ts: DAY,
-      dimensions: [], granularities: ["day"],
+      dimensions: [],
+      granularities: ["day"],
+      name: "e",
+      scope: "default",
+      subjectRef: "u1",
+      ts: DAY,
     });
     await t.mutation(api.mutations.track, {
-      scope: "default", name: "e", subjectRef: "u1", ts: DAY - 1000,
-      dimensions: [], granularities: ["day"],
+      dimensions: [],
+      granularities: ["day"],
+      name: "e",
+      scope: "default",
+      subjectRef: "u1",
+      ts: DAY - 1000,
     });
     const subjects = await t.run(async (ctx) =>
-      ctx.db.query("subjects").withIndex("by_scope_subject", (q) =>
-        q.eq("scope", "default").eq("subjectRef", "u1"),
-      ).unique(),
+      ctx.db
+        .query("subjects")
+        .withIndex("by_scope_subject", (q) =>
+          q.eq("scope", "default").eq("subjectRef", "u1"),
+        )
+        .unique(),
     );
-    expect(subjects!.eventCount).toBe(2);
-    expect(subjects!.firstSeen).toBe(DAY - 1000);
-    expect(subjects!.lastSeen).toBe(DAY);
+    expect(subjects?.eventCount).toBe(2);
+    expect(subjects?.firstSeen).toBe(DAY - 1000);
+    expect(subjects?.lastSeen).toBe(DAY);
   });
 
   it("upserts a session and derives seq from the session event count", async () => {
     const t = initConvexTest();
     await t.mutation(api.mutations.track, {
-      scope: "default", name: "e", sessionRef: "sess1", subjectRef: "u1", ts: DAY,
-      dimensions: [], granularities: ["day"],
+      dimensions: [],
+      granularities: ["day"],
+      name: "e",
+      scope: "default",
+      sessionRef: "sess1",
+      subjectRef: "u1",
+      ts: DAY,
     });
     await t.mutation(api.mutations.track, {
-      scope: "default", name: "e", sessionRef: "sess1", ts: DAY + 1000,
-      dimensions: [], granularities: ["day"],
+      dimensions: [],
+      granularities: ["day"],
+      name: "e",
+      scope: "default",
+      sessionRef: "sess1",
+      ts: DAY + 1000,
     });
     const page = await t.query(api.queries.list, {
-      scope: "default", name: "e", paginationOpts: { numItems: 10, cursor: null },
+      name: "e",
+      paginationOpts: { cursor: FIRST_CURSOR, numItems: 10 },
+      scope: "default",
     });
     const seqs = page.page.map((e) => e.seq).sort();
     expect(seqs).toEqual([0, 1]);
 
     const session = await t.run(async (ctx) =>
-      ctx.db.query("sessions").withIndex("by_scope_session", (q) =>
-        q.eq("scope", "default").eq("sessionRef", "sess1"),
-      ).unique(),
+      ctx.db
+        .query("sessions")
+        .withIndex("by_scope_session", (q) =>
+          q.eq("scope", "default").eq("sessionRef", "sess1"),
+        )
+        .unique(),
     );
-    expect(session!.eventCount).toBe(2);
-    expect(session!.subjectRef).toBe("u1");
+    expect(session?.eventCount).toBe(2);
+    expect(session?.subjectRef).toBe("u1");
   });
 
   it("drops by sampleRate when the sampler rolls above the rate", async () => {
     const t = initConvexTest();
     vi.spyOn(Math, "random").mockReturnValue(0.99);
     const r = await t.mutation(api.mutations.track, {
-      scope: "s", name: "e", sampleRate: 0.1,
-      dimensions: [], granularities: ["day"],
+      dimensions: [],
+      granularities: ["day"],
+      name: "e",
+      sampleRate: 0.1,
+      scope: "s",
     });
     expect(r).toBe("dropped");
-    expect((await t.query(api.queries.metric, { scope: "s", name: "e" })).count).toBe(0);
+    const metric = await t.query(api.queries.metric, { name: "e", scope: "s" });
+    expect(metric.count).toBe(0);
   });
 
   it("keeps the event when the sampler rolls below the rate", async () => {
     const t = initConvexTest();
     vi.spyOn(Math, "random").mockReturnValue(0.05);
     const r = await t.mutation(api.mutations.track, {
-      scope: "s", name: "e", sampleRate: 0.1, ts: DAY,
-      dimensions: [], granularities: ["day"],
+      dimensions: [],
+      granularities: ["day"],
+      name: "e",
+      sampleRate: 0.1,
+      scope: "s",
+      ts: DAY,
     });
     expect(r).toBe("tracked");
   });
@@ -134,48 +180,78 @@ describe("track — rollup-on-write", () => {
   it("returns 'duplicate' when a dedupeKey is reused in the same scope", async () => {
     const t = initConvexTest();
     const first = await t.mutation(api.mutations.track, {
-      scope: "s", name: "e", dedupeKey: "k1", ts: DAY,
-      dimensions: [], granularities: ["day"],
+      dedupeKey: "k1",
+      dimensions: [],
+      granularities: ["day"],
+      name: "e",
+      scope: "s",
+      ts: DAY,
     });
     expect(first).toBe("tracked");
     const second = await t.mutation(api.mutations.track, {
-      scope: "s", name: "e", dedupeKey: "k1", ts: DAY,
-      dimensions: [], granularities: ["day"],
+      dedupeKey: "k1",
+      dimensions: [],
+      granularities: ["day"],
+      name: "e",
+      scope: "s",
+      ts: DAY,
     });
     expect(second).toBe("duplicate");
-    expect((await t.query(api.queries.metric, { scope: "s", name: "e" })).count).toBe(1);
+    const metric = await t.query(api.queries.metric, { name: "e", scope: "s" });
+    expect(metric.count).toBe(1);
   });
 
   it("skips a declared dimension absent from props", async () => {
     const t = initConvexTest();
     await t.mutation(api.mutations.track, {
-      scope: "s", name: "e", props: { plan: "pro" }, ts: DAY,
-      dimensions: ["plan", "missing"], granularities: ["day"],
+      dimensions: ["plan", "missing"],
+      granularities: ["day"],
+      name: "e",
+      props: { plan: "pro" },
+      scope: "s",
+      ts: DAY,
     });
-    expect(
-      (await t.query(api.queries.top, { scope: "s", name: "e", dimension: "missing" })).rows,
-    ).toEqual([]);
-    expect(
-      (await t.query(api.queries.top, { scope: "s", name: "e", dimension: "plan" })).rows,
-    ).toEqual([{ value: "pro", count: 1 }]);
+    const top = await t.query(api.queries.top, {
+      dimension: "missing",
+      name: "e",
+      scope: "s",
+    });
+    expect(top.rows).toEqual([]);
+    const top2 = await t.query(api.queries.top, {
+      dimension: "plan",
+      name: "e",
+      scope: "s",
+    });
+    expect(top2.rows).toEqual([{ count: 1, value: "pro" }]);
   });
 
   it("keeps session time monotonic and reopens a closed session on new activity", async () => {
     const t = initConvexTest();
     await t.mutation(api.mutations.configure, { scope: "s", sessionIdleMs: 1 });
     await t.mutation(api.mutations.track, {
-      scope: "s", name: "e", sessionRef: "same", ts: DAY + 1000,
-      dimensions: [], granularities: ["day"],
+      dimensions: [],
+      granularities: ["day"],
+      name: "e",
+      scope: "s",
+      sessionRef: "same",
+      ts: DAY + 1000,
     });
     await t.mutation(internal.internal_mutations.closeSessions, { scope: "s" });
     await t.mutation(api.mutations.track, {
-      scope: "s", name: "e", sessionRef: "same", ts: DAY,
-      dimensions: [], granularities: ["day"],
+      dimensions: [],
+      granularities: ["day"],
+      name: "e",
+      scope: "s",
+      sessionRef: "same",
+      ts: DAY,
     });
     const session = await t.run(async (ctx) =>
-      ctx.db.query("sessions").withIndex("by_scope_session", (q) =>
-        q.eq("scope", "s").eq("sessionRef", "same"),
-      ).unique(),
+      ctx.db
+        .query("sessions")
+        .withIndex("by_scope_session", (q) =>
+          q.eq("scope", "s").eq("sessionRef", "same"),
+        )
+        .unique(),
     );
     expect(session?.lastTs).toBe(DAY + 1000);
     expect(session?.endTs).toBeUndefined();
@@ -183,25 +259,41 @@ describe("track — rollup-on-write", () => {
 
   it("rate-limits identical session refs independently by scope", async () => {
     const t = initConvexTest();
-    for (let i = 0; i < 10; i++) {
-      expect(await t.mutation(api.mutations.track, {
-        scope: "a", name: "e", sessionRef: "same", ts: DAY + i,
-        dimensions: [], granularities: ["day"],
-      })).toBe("tracked");
+    for (const index of range(0, 10)) {
+      expect(
+        await t.mutation(api.mutations.track, {
+          dimensions: [],
+          granularities: ["day"],
+          name: "e",
+          scope: "a",
+          sessionRef: "same",
+          ts: DAY + index,
+        }),
+      ).toBe("tracked");
     }
-    expect(await t.mutation(api.mutations.track, {
-      scope: "b", name: "e", sessionRef: "same", ts: DAY,
-      dimensions: [], granularities: ["day"],
-    })).toBe("tracked");
+    expect(
+      await t.mutation(api.mutations.track, {
+        dimensions: [],
+        granularities: ["day"],
+        name: "e",
+        scope: "b",
+        sessionRef: "same",
+        ts: DAY,
+      }),
+    ).toBe("tracked");
   });
 
   it("rate-limits per sessionRef once the bucket is exhausted", async () => {
     const t = initConvexTest();
     let dropped = 0;
-    for (let i = 0; i < 30; i++) {
+    for (const index of range(0, 30)) {
       const r = await t.mutation(api.mutations.track, {
-        scope: "s", name: "e", sessionRef: "burst", ts: DAY + i,
-        dimensions: [], granularities: ["day"],
+        dimensions: [],
+        granularities: ["day"],
+        name: "e",
+        scope: "s",
+        sessionRef: "burst",
+        ts: DAY + index,
       });
       if (r === "dropped") dropped++;
     }
@@ -215,13 +307,27 @@ describe("track — rollup-on-write", () => {
       const t = initConvexTest();
       const send = (scope: string) =>
         t.mutation(api.mutations.track, {
-          scope, name: "e", sessionRef: "same", ts: DAY, dimensions: [], granularities: ["day"],
+          dimensions: [],
+          granularities: ["day"],
+          name: "e",
+          scope,
+          sessionRef: "same",
+          ts: DAY,
         });
       const results: string[] = [];
-      for (let i = 0; i < 11; i++) results.push(await send("a"));
-      expect(results).toEqual([...Array<string>(10).fill("tracked"), "dropped"]);
+      await inSequence(range(0, 11), async () => {
+        results.push(await send("a"));
+      });
+      expect(results).toEqual([
+        ...Array.from({ length: 10 }).fill("tracked"),
+        "dropped",
+      ]);
       expect(await send("b")).toBe("tracked");
-      expect((await t.query(api.queries.metric, { scope: "a", name: "e" })).count).toBe(10);
+      const metric = await t.query(api.queries.metric, {
+        name: "e",
+        scope: "a",
+      });
+      expect(metric.count).toBe(10);
     } finally {
       vi.useRealTimers();
     }
@@ -232,11 +338,17 @@ describe("track — rollup-on-write", () => {
     try {
       vi.setSystemTime(DAY);
       const t = initConvexTest();
-      for (let i = 0; i < 20; i++) {
-        expect(await t.mutation(api.mutations.track, {
-          scope: "s", name: "e", ts: DAY, dimensions: [], granularities: ["day"],
-        })).toBe("tracked");
-      }
+      await inSequence(range(0, 20), async () => {
+        expect(
+          await t.mutation(api.mutations.track, {
+            dimensions: [],
+            granularities: ["day"],
+            name: "e",
+            scope: "s",
+            ts: DAY,
+          }),
+        ).toBe("tracked");
+      });
     } finally {
       vi.useRealTimers();
     }
@@ -244,23 +356,52 @@ describe("track — rollup-on-write", () => {
 
   it("treats the same dedupeKey in another scope as a new event", async () => {
     const t = initConvexTest();
-    const args = { name: "e", dedupeKey: "k1", ts: DAY, dimensions: [], granularities: [] as [] };
-    expect(await t.mutation(api.mutations.track, { ...args, scope: "a" })).toBe("tracked");
-    expect(await t.mutation(api.mutations.track, { ...args, scope: "b" })).toBe("tracked");
-    expect(await t.mutation(api.mutations.track, { ...args, scope: "a" })).toBe("duplicate");
+    const arguments_ = {
+      dedupeKey: "k1",
+      dimensions: [],
+      granularities: [] as [],
+      name: "e",
+      ts: DAY,
+    };
+    expect(
+      await t.mutation(api.mutations.track, { ...arguments_, scope: "a" }),
+    ).toBe("tracked");
+    expect(
+      await t.mutation(api.mutations.track, { ...arguments_, scope: "b" }),
+    ).toBe("tracked");
+    expect(
+      await t.mutation(api.mutations.track, { ...arguments_, scope: "a" }),
+    ).toBe("duplicate");
   });
 
-  it("rolls up boolean/number/null scalar prop values via valKey", async () => {
+  it("rolls up boolean/number/null scalar prop values via valueKey", async () => {
     const t = initConvexTest();
     await t.mutation(api.mutations.track, {
-      scope: "s", name: "e", props: { ok: true, n: 5, missing: null }, ts: DAY,
-      dimensions: ["ok", "n", "missing"], granularities: ["day"],
+      dimensions: ["ok", "n", "missing"],
+      granularities: ["day"],
+      name: "e",
+      // eslint-disable-next-line unicorn/no-null -- null is a valid prop value; this test sends one
+      props: { missing: null, n: 5, ok: true },
+      scope: "s",
+      ts: DAY,
     });
-    expect((await t.query(api.queries.top, { scope: "s", name: "e", dimension: "ok" })).rows)
-      .toEqual([{ value: "true", count: 1 }]);
-    expect((await t.query(api.queries.top, { scope: "s", name: "e", dimension: "n" })).rows)
-      .toEqual([{ value: "5", count: 1 }]);
-    expect((await t.query(api.queries.top, { scope: "s", name: "e", dimension: "missing" })).rows)
-      .toEqual([{ value: "null", count: 1 }]);
+    const top = await t.query(api.queries.top, {
+      dimension: "ok",
+      name: "e",
+      scope: "s",
+    });
+    expect(top.rows).toEqual([{ count: 1, value: "true" }]);
+    const top2 = await t.query(api.queries.top, {
+      dimension: "n",
+      name: "e",
+      scope: "s",
+    });
+    expect(top2.rows).toEqual([{ count: 1, value: "5" }]);
+    const top3 = await t.query(api.queries.top, {
+      dimension: "missing",
+      name: "e",
+      scope: "s",
+    });
+    expect(top3.rows).toEqual([{ count: 1, value: "null" }]);
   });
 });

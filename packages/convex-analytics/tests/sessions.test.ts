@@ -1,8 +1,15 @@
 /// <reference types="vite/client" />
-import { describe, it, expect, vi, afterEach } from "vitest";
-import { api, internal } from "../src/component/_generated/api.js";
+import { afterEach, describe, expect, it, vi } from "vitest";
+
 import { AnalyticsClient, type SessionPage } from "../src/client/index.js";
-import { initConvexTest } from "./test-helpers.js";
+import { api, internal } from "../src/component/_generated/api.js";
+
+import {
+  allPages,
+  FIRST_CURSOR,
+  initConvexTest,
+  range,
+} from "./test-helpers.js";
 
 const D = (day: number) => Date.UTC(2026, 0, day, 10, 0, 0);
 const MIN = 60 * 1000;
@@ -14,12 +21,18 @@ afterEach(() => {
 /** Track one event per `[sessionRef, subjectRef, ts]` in scope `"default"`. */
 async function trackAll(
   t: ReturnType<typeof initConvexTest>,
-  rows: Array<[sessionRef: string, subjectRef: string | undefined, ts: number]>,
+  rows: [sessionRef: string, subjectRef: string | undefined, ts: number][],
 ): Promise<void> {
   for (const [sessionRef, subjectRef, ts] of rows) {
     await t.mutation(api.mutations.track, {
-      scope: "default", name: "view", sessionRef, subjectRef, props: {}, ts,
-      dimensions: [], granularities: ["day"],
+      dimensions: [],
+      granularities: ["day"],
+      name: "view",
+      props: {},
+      scope: "default",
+      sessionRef,
+      ...(subjectRef === undefined ? {} : { subjectRef }),
+      ts,
     });
   }
 }
@@ -36,22 +49,30 @@ describe("sessions read API (analytics-3: sessions were written but never read)"
     ]);
 
     expect(await t.run((ctx) => analytics.session(ctx, "s1"))).toEqual({
+      eventCount: 2,
+      lastTs: D(1) + 5 * MIN,
       scope: "default",
       sessionRef: "s1",
-      subjectRef: "u1",
       startTs: D(1),
-      lastTs: D(1) + 5 * MIN,
-      eventCount: 2,
+      subjectRef: "u1",
     });
 
     const mine = await t.run((ctx) =>
-      analytics.sessions(ctx, { numItems: 10, cursor: null }, { subjectRef: "u1" }),
+      analytics.sessions(
+        ctx,
+        { cursor: FIRST_CURSOR, numItems: 10 },
+        { subjectRef: "u1" },
+      ),
     );
     expect(mine.page.map((s) => s.sessionRef)).toEqual(["s3", "s1"]);
     expect(mine.isDone).toBe(true);
 
     const day2 = await t.run((ctx) =>
-      analytics.sessions(ctx, { numItems: 10, cursor: null }, { range: { from: D(2), to: D(3) } }),
+      analytics.sessions(
+        ctx,
+        { cursor: FIRST_CURSOR, numItems: 10 },
+        { range: { from: D(2), to: D(3) } },
+      ),
     );
     expect(day2.page.map((s) => s.sessionRef)).toEqual(["s3", "s2"]);
   });
@@ -59,12 +80,20 @@ describe("sessions read API (analytics-3: sessions were written but never read)"
   it("returns null for an unknown session and a scope's own rows only", async () => {
     const t = initConvexTest();
     await trackAll(t, [["s1", "u1", D(1)]]);
-    expect(await t.query(api.queries.session, { scope: "default", sessionRef: "nope" })).toBeNull();
-    expect(await t.query(api.queries.session, { scope: "other", sessionRef: "s1" })).toBeNull();
+    expect(
+      await t.query(api.queries.session, {
+        scope: "default",
+        sessionRef: "nope",
+      }),
+    ).toBeNull();
+    expect(
+      await t.query(api.queries.session, { scope: "other", sessionRef: "s1" }),
+    ).toBeNull();
     const page = await t.query(api.queries.sessions, {
-      scope: "other", paginationOpts: { numItems: 10, cursor: null },
+      paginationOpts: { cursor: FIRST_CURSOR, numItems: 10 },
+      scope: "other",
     });
-    expect(page).toEqual({ page: [], isDone: true, continueCursor: "" });
+    expect(page).toEqual({ continueCursor: "", isDone: true, page: [] });
   });
 
   it("shows endTs once closeSessions closed the session", async () => {
@@ -72,13 +101,21 @@ describe("sessions read API (analytics-3: sessions were written but never read)"
     vi.setSystemTime(D(1));
     const t = initConvexTest();
     await trackAll(t, [["s1", undefined, D(1)]]);
-    const open = await t.query(api.queries.session, { scope: "default", sessionRef: "s1" });
+    const open = await t.query(api.queries.session, {
+      scope: "default",
+      sessionRef: "s1",
+    });
     expect(open).not.toHaveProperty("endTs");
     expect(open).not.toHaveProperty("subjectRef");
     vi.setSystemTime(D(1) + 31 * MIN);
-    await t.mutation(internal.internal_mutations.closeSessions, { scope: "default" });
+    await t.mutation(internal.internal_mutations.closeSessions, {
+      scope: "default",
+    });
     expect(
-      await t.query(api.queries.session, { scope: "default", sessionRef: "s1" }),
+      await t.query(api.queries.session, {
+        scope: "default",
+        sessionRef: "s1",
+      }),
     ).toMatchObject({ endTs: D(1), lastTs: D(1) });
   });
 
@@ -86,32 +123,32 @@ describe("sessions read API (analytics-3: sessions were written but never read)"
     const t = initConvexTest();
     // Seven sessions, three per startTs, for one subject and for the scope.
     await t.run(async (ctx) => {
-      for (let i = 0; i < 7; i++) {
-        const startTs = D(1) + Math.floor(i / 3);
+      for (const index of range(0, 7)) {
+        const startTs = D(1) + Math.floor(index / 3);
         await ctx.db.insert("sessions", {
-          scope: "default", sessionRef: `s${i}`, subjectRef: "u1",
-          startTs, lastTs: startTs, eventCount: 1,
+          eventCount: 1,
+          lastTs: startTs,
+          scope: "default",
+          sessionRef: `s${index}`,
+          startTs,
+          subjectRef: "u1",
         });
       }
     });
     for (const subjectRef of [undefined, "u1"]) {
-      const refs: string[] = [];
-      const starts: number[] = [];
-      let cursor: string | null = null;
-      let isDone = false;
-      let pages = 0;
-      while (!isDone) {
-        const page: SessionPage = await t.query(api.queries.sessions, {
-          scope: "default", subjectRef, paginationOpts: { numItems: 2, cursor },
-        });
-        refs.push(...page.page.map((s) => s.sessionRef));
-        starts.push(...page.page.map((s) => s.startTs));
-        cursor = page.continueCursor;
-        isDone = page.isDone;
-        pages++;
-      }
-      expect(pages).toBe(4);
-      expect(new Set(refs).size).toBe(7);
+      const pages: SessionPage[] = await allPages(async (cursor) =>
+        t.query(api.queries.sessions, {
+          paginationOpts: { cursor, numItems: 2 },
+          scope: "default",
+          ...(subjectRef === undefined ? {} : { subjectRef }),
+        }),
+      );
+      const references = pages.flatMap((page) =>
+        page.page.map((s) => s.sessionRef),
+      );
+      const starts = pages.flatMap((page) => page.page.map((s) => s.startTs));
+      expect(pages).toHaveLength(4);
+      expect(new Set(references).size).toBe(7);
       expect(starts).toEqual([...starts].sort((a, b) => b - a));
     }
   });
@@ -121,22 +158,29 @@ describe("sessions read API (analytics-3: sessions were written but never read)"
     await t.run(async (ctx) => {
       for (const sessionRef of ["x", "y", "z"]) {
         await ctx.db.insert("sessions", {
-          scope: "default", sessionRef, subjectRef: "u1", startTs: D(1), lastTs: D(1), eventCount: 1,
+          eventCount: 1,
+          lastTs: D(1),
+          scope: "default",
+          sessionRef,
+          startTs: D(1),
+          subjectRef: "u1",
         });
       }
     });
     for (const subjectRef of [undefined, "u1"]) {
-      const refs: string[] = [];
-      let cursor: string | null = null;
-      for (let i = 0; i < 3; i++) {
+      const references: string[] = [];
+      let cursor: null | string = FIRST_CURSOR;
+      for (const index of range(0, 3)) {
         const page: SessionPage = await t.query(api.queries.sessions, {
-          scope: "default", subjectRef, paginationOpts: { numItems: 1, cursor },
+          paginationOpts: { cursor, numItems: 1 },
+          scope: "default",
+          ...(subjectRef === undefined ? {} : { subjectRef }),
         });
-        refs.push(...page.page.map((s) => s.sessionRef));
-        expect(page.isDone).toBe(i === 2);
+        references.push(...page.page.map((s) => s.sessionRef));
+        expect(page.isDone).toBe(index === 2);
         cursor = page.continueCursor;
       }
-      expect(refs).toEqual(["z", "y", "x"]);
+      expect(references).toEqual(["z", "y", "x"]);
     }
   });
 
@@ -150,23 +194,31 @@ describe("sessions read API (analytics-3: sessions were written but never read)"
       ["e", "u1", D(4)],
     ]);
     const first = await t.query(api.queries.sessions, {
-      scope: "default", subjectRef: "u1", range: { from: D(2), to: D(3) },
-      paginationOpts: { numItems: 1, cursor: null },
+      paginationOpts: { cursor: FIRST_CURSOR, numItems: 1 },
+      range: { from: D(2), to: D(3) },
+      scope: "default",
+      subjectRef: "u1",
     });
     expect(first.page.map((s) => s.sessionRef)).toEqual(["d"]);
     expect(first.isDone).toBe(false);
     const second = await t.query(api.queries.sessions, {
-      scope: "default", subjectRef: "u1", range: { from: D(2), to: D(3) },
-      paginationOpts: { numItems: 1, cursor: first.continueCursor },
+      paginationOpts: { cursor: first.continueCursor, numItems: 1 },
+      range: { from: D(2), to: D(3) },
+      scope: "default",
+      subjectRef: "u1",
     });
     expect(second.page.map((s) => s.sessionRef)).toEqual(["b"]);
     expect(second.isDone).toBe(true);
     const fromOnly = await t.query(api.queries.sessions, {
-      scope: "default", range: { from: D(3) }, paginationOpts: { numItems: 10, cursor: null },
+      paginationOpts: { cursor: FIRST_CURSOR, numItems: 10 },
+      range: { from: D(3) },
+      scope: "default",
     });
     expect(fromOnly.page.map((s) => s.sessionRef)).toEqual(["e", "d"]);
     const toOnly = await t.query(api.queries.sessions, {
-      scope: "default", range: { to: D(1) }, paginationOpts: { numItems: 10, cursor: null },
+      paginationOpts: { cursor: FIRST_CURSOR, numItems: 10 },
+      range: { to: D(1) },
+      scope: "default",
     });
     expect(toOnly.page.map((s) => s.sessionRef)).toEqual(["a"]);
   });
@@ -174,45 +226,75 @@ describe("sessions read API (analytics-3: sessions were written but never read)"
   it("clamps numItems to 1,000 and stays within Convex read limits", async () => {
     const t = initConvexTest({ transactionLimits: true });
     await t.run(async (ctx) => {
-      for (let i = 0; i < 1001; i++) {
+      for (const index of range(0, 1001)) {
         await ctx.db.insert("sessions", {
-          scope: "default", sessionRef: `s${i}`, startTs: D(1), lastTs: D(1), eventCount: 1,
+          eventCount: 1,
+          lastTs: D(1),
+          scope: "default",
+          sessionRef: `s${index}`,
+          startTs: D(1),
         });
       }
     });
     const page = await t.query(api.queries.sessions, {
-      scope: "default", paginationOpts: { numItems: 5000, cursor: null },
+      paginationOpts: { cursor: FIRST_CURSOR, numItems: 5000 },
+      scope: "default",
     });
     expect(page.page).toHaveLength(1000);
     expect(page.isDone).toBe(false);
     const rest = await t.query(api.queries.sessions, {
-      scope: "default", paginationOpts: { numItems: 5000, cursor: page.continueCursor },
+      paginationOpts: { cursor: page.continueCursor, numItems: 5000 },
+      scope: "default",
     });
     expect(rest.page).toHaveLength(1);
     expect(rest.isDone).toBe(true);
-  }, 60000);
+  }, 60_000);
 
   it("rejects invalid input with typed errors", async () => {
     const t = initConvexTest();
-    const code = (c: string) => expect.objectContaining({ data: expect.objectContaining({ code: c }) });
-    const opts = { numItems: 10, cursor: null };
-    await expect(t.query(api.queries.session, { scope: "", sessionRef: "s" })).rejects.toEqual(code("EMPTY_STRING"));
-    await expect(t.query(api.queries.session, { scope: "s", sessionRef: "" })).rejects.toEqual(code("EMPTY_STRING"));
-    await expect(t.query(api.queries.sessions, { scope: "", paginationOpts: opts })).rejects.toEqual(code("EMPTY_STRING"));
+    const code = (c: string): unknown =>
+      expect.objectContaining({ data: expect.objectContaining({ code: c }) });
+    const options = { cursor: FIRST_CURSOR, numItems: 10 };
     await expect(
-      t.query(api.queries.sessions, { scope: "s", subjectRef: "", paginationOpts: opts }),
+      t.query(api.queries.session, { scope: "", sessionRef: "s" }),
     ).rejects.toEqual(code("EMPTY_STRING"));
     await expect(
-      t.query(api.queries.sessions, { scope: "s", paginationOpts: { numItems: 0, cursor: null } }),
+      t.query(api.queries.session, { scope: "s", sessionRef: "" }),
+    ).rejects.toEqual(code("EMPTY_STRING"));
+    await expect(
+      t.query(api.queries.sessions, { paginationOpts: options, scope: "" }),
+    ).rejects.toEqual(code("EMPTY_STRING"));
+    await expect(
+      t.query(api.queries.sessions, {
+        paginationOpts: options,
+        scope: "s",
+        subjectRef: "",
+      }),
+    ).rejects.toEqual(code("EMPTY_STRING"));
+    await expect(
+      t.query(api.queries.sessions, {
+        paginationOpts: { cursor: FIRST_CURSOR, numItems: 0 },
+        scope: "s",
+      }),
     ).rejects.toEqual(code("INVALID_COUNT"));
     await expect(
-      t.query(api.queries.sessions, { scope: "s", range: { from: Number.NaN }, paginationOpts: opts }),
+      t.query(api.queries.sessions, {
+        paginationOpts: options,
+        range: { from: Number.NaN },
+        scope: "s",
+      }),
     ).rejects.toEqual(code("INVALID_TIMESTAMP"));
     await expect(
-      t.query(api.queries.sessions, { scope: "s", paginationOpts: { numItems: 1, cursor: "x" } }),
+      t.query(api.queries.sessions, {
+        paginationOpts: { cursor: "x", numItems: 1 },
+        scope: "s",
+      }),
     ).rejects.toEqual(
       expect.objectContaining({
-        data: { code: "INVALID_CURSOR", message: "cursor is not a value returned by sessions" },
+        data: {
+          code: "INVALID_CURSOR",
+          message: "cursor is not a value returned by sessions",
+        },
       }),
     );
   });

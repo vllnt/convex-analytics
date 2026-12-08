@@ -31,24 +31,27 @@ export const webDimensions = [
 export type WebDimension = (typeof webDimensions)[number];
 
 /** Parsed user-agent facets. */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- interface vs type alias is part of the published .d.ts
 export interface UserAgentInfo {
-  device: string;
   browser: string;
+  device: string;
   os: string;
 }
 
 /** Geo facets resolved from edge/CDN request headers. */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- interface vs type alias is part of the published .d.ts
 export interface GeoInfo {
+  city?: string;
   country: string;
   region?: string;
-  city?: string;
 }
 
 /** UTM campaign tags. */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- interface vs type alias is part of the published .d.ts
 export interface Utm {
-  source?: string;
-  medium?: string;
   campaign?: string;
+  medium?: string;
+  source?: string;
 }
 
 function browserOf(ua: string): string {
@@ -70,14 +73,17 @@ function osOf(ua: string): string {
 
 // Same result as the former `/iPhone|Android.*Mobile/i` (mobile) and
 // `/iPad|Android(?!.*Mobile)/i` (tablet), in linear time: those regexes backtrack
-// quadratically on input with many "android". Lowercasing ASCII only matches `/i`
+// quadratically on input that repeats "android". Lowercasing ASCII only matches `/i`
 // without the `u` flag; splitting on line terminators matches `.`, which stops there.
 function deviceOf(ua: string): string {
   if (/bot|crawler|spider/i.test(ua)) return "bot";
-  const lower = ua.replace(/[A-Z]+/g, (upper) => upper.toLowerCase());
+  const lower = ua.replaceAll(/[A-Z]+/g, (upper) => upper.toLowerCase());
   const mobile = lower.split(/[\n\r\u2028\u2029]/).some((line) => {
     const android = line.indexOf("android");
-    return line.includes("iphone") || (android >= 0 && line.includes("mobile", android + 7));
+    return (
+      line.includes("iphone") ||
+      (android >= 0 && line.includes("mobile", android + 7))
+    );
   });
   if (mobile) return "mobile";
   // Here no "android" has "mobile" after it on its line, so any "android" is a tablet.
@@ -100,6 +106,7 @@ function deviceOf(ua: string): string {
  * ```
  */
 export function parseUserAgent(ua: string): UserAgentInfo {
+  // eslint-disable-next-line perfectionist/sort-objects -- parseUserAgent returns this object to the host; its key order (Object.keys, JSON) stays as on main
   return { device: deviceOf(ua), browser: browserOf(ua), os: osOf(ua) };
 }
 
@@ -109,10 +116,12 @@ function headerGetter(
   if (typeof (headers as Headers).get === "function") {
     return (name) => (headers as Headers).get(name) ?? undefined;
   }
-  const lower: Record<string, string> = {};
-  for (const [k, v] of Object.entries(headers as Record<string, string>)) {
-    lower[k.toLowerCase()] = v;
-  }
+  const lower: Record<string, string> = Object.fromEntries(
+    Object.entries(headers as Record<string, string>).map(([k, v]) => [
+      k.toLowerCase(),
+      v,
+    ]),
+  );
   return (name) => lower[name.toLowerCase()];
 }
 
@@ -126,7 +135,9 @@ function headerGetter(
  * @param headers - Request headers as a `Headers` instance or a plain record.
  * @returns Country (always present) plus optional region / city.
  */
-export function geoFromHeaders(headers: Headers | Record<string, string>): GeoInfo {
+export function geoFromHeaders(
+  headers: Headers | Record<string, string>,
+): GeoInfo {
   const get = headerGetter(headers);
   const country =
     get("CF-IPCountry") ?? get("X-Vercel-IP-Country") ?? "unknown";
@@ -139,43 +150,94 @@ export function geoFromHeaders(headers: Headers | Record<string, string>): GeoIn
 }
 
 /** A subset of the `AnalyticsClient` surface used by {@link trackPageview}. */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- interface vs type alias is part of the published .d.ts
 interface PageviewClient {
   track(
     ctx: unknown,
     name: string,
+    // eslint-disable-next-line unicorn/prevent-abbreviations -- parameter name is emitted into the published .d.ts
     opts: {
-      subjectRef?: string;
-      sessionRef?: string;
-      props?: Record<string, Scalar>;
-      ts?: number;
-      scope?: string;
       dedupeKey?: string;
+      props?: Record<string, Scalar>;
+      scope?: string;
+      sessionRef?: string;
+      subjectRef?: string;
+      ts?: number;
     },
   ): Promise<unknown>;
 }
 
 /** Options for {@link trackPageview}. */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions, unicorn/prevent-abbreviations -- interface vs type alias is part of the published .d.ts; published type name; renaming it breaks importers
 export interface TrackPageviewOpts {
-  subjectRef?: string;
-  sessionRef?: string;
+  /** Skip if a retained (not yet pruned) event with this key exists in the scope. */
+  dedupeKey?: string;
+  /** Request headers — parsed for geo (country/region/city) when present. */
+  headers?: Headers | Record<string, string>;
   /** The page path (e.g. `/pricing`). */
   path: string;
   /** The document referrer, if any. */
   referrer?: string;
-  /** Raw `User-Agent` header — parsed into device/browser/os when present. */
-  ua?: string;
-  /** Request headers — parsed for geo (country/region/city) when present. */
-  headers?: Headers | Record<string, string>;
-  /** UTM campaign tags. */
-  utm?: Utm;
-  /** Epoch-millis event time. Defaults to the component's clock when omitted. */
-  ts?: number;
   /** Override the client's default scope for this event. */
   scope?: string;
-  /** Skip if a retained (not yet pruned) event with this key exists in the scope. */
-  dedupeKey?: string;
+  sessionRef?: string;
+  subjectRef?: string;
+  /** Epoch-millis event time. Defaults to the component's clock when omitted. */
+  ts?: number;
+  /** Raw `User-Agent` header — parsed into device/browser/os when present. */
+  ua?: string;
+  /** UTM campaign tags. */
+  utm?: Utm;
 }
 
+/**
+ * The web props of a pageview, in this order: path, referrer, device, browser, os, country,
+ * region, city, then the UTM tags. Each optional prop is set only when it has a value.
+ */
+function pageviewProps(pageview: TrackPageviewOpts): Record<string, Scalar> {
+  const props: Record<string, Scalar> = { path: pageview.path };
+  if (pageview.referrer !== undefined) props.referrer = pageview.referrer;
+  if (pageview.ua !== undefined) {
+    const ua = parseUserAgent(pageview.ua);
+    props.device = ua.device;
+    props.browser = ua.browser;
+    props.os = ua.os;
+  }
+  if (pageview.headers !== undefined) {
+    const geo = geoFromHeaders(pageview.headers);
+    props.country = geo.country;
+    if (geo.region !== undefined) props.region = geo.region;
+    if (geo.city !== undefined) props.city = geo.city;
+  }
+  const { utm } = pageview;
+  if (utm?.source !== undefined) props.utmSource = utm.source;
+  if (utm?.medium !== undefined) props.utmMedium = utm.medium;
+  if (utm?.campaign !== undefined) props.utmCampaign = utm.campaign;
+  return props;
+}
+
+/** The `track` options of a pageview: its props, then each ref or override that is set. */
+function trackOptionsOf(pageview: TrackPageviewOpts) {
+  const trackOptions: {
+    dedupeKey?: string;
+    props: Record<string, Scalar>;
+    scope?: string;
+    sessionRef?: string;
+    subjectRef?: string;
+    ts?: number;
+  } = { props: pageviewProps(pageview) };
+  if (pageview.subjectRef !== undefined)
+    trackOptions.subjectRef = pageview.subjectRef;
+  if (pageview.sessionRef !== undefined)
+    trackOptions.sessionRef = pageview.sessionRef;
+  if (pageview.ts !== undefined) trackOptions.ts = pageview.ts;
+  if (pageview.scope !== undefined) trackOptions.scope = pageview.scope;
+  if (pageview.dedupeKey !== undefined)
+    trackOptions.dedupeKey = pageview.dedupeKey;
+  return trackOptions;
+}
+
+// eslint-disable-next-line write-good-comments/write-good-comments -- published TSDoc in the .d.ts; rewording it changes the declarations
 /**
  * Build web `props` from a pageview (parsing UA + geo) and ingest a
  * `"page_view"` event through the generic `AnalyticsClient`.
@@ -201,43 +263,12 @@ export interface TrackPageviewOpts {
  * });
  * ```
  */
+// eslint-disable-next-line @typescript-eslint/no-unnecessary-type-parameters, @typescript-eslint/naming-convention -- the type parameter is part of the published trackPageview signature; type parameter name is emitted into the published .d.ts
 export async function trackPageview<C extends PageviewClient>(
   client: C,
   ctx: unknown,
+  // eslint-disable-next-line unicorn/prevent-abbreviations -- parameter name is emitted into the published .d.ts
   opts: TrackPageviewOpts,
 ): Promise<unknown> {
-  const ua = opts.ua !== undefined ? parseUserAgent(opts.ua) : undefined;
-  const geo = opts.headers !== undefined ? geoFromHeaders(opts.headers) : undefined;
-
-  const props: Record<string, Scalar> = { path: opts.path };
-  if (opts.referrer !== undefined) props["referrer"] = opts.referrer;
-  if (ua !== undefined) {
-    props["device"] = ua.device;
-    props["browser"] = ua.browser;
-    props["os"] = ua.os;
-  }
-  if (geo !== undefined) {
-    props["country"] = geo.country;
-    if (geo.region !== undefined) props["region"] = geo.region;
-    if (geo.city !== undefined) props["city"] = geo.city;
-  }
-  if (opts.utm?.source !== undefined) props["utmSource"] = opts.utm.source;
-  if (opts.utm?.medium !== undefined) props["utmMedium"] = opts.utm.medium;
-  if (opts.utm?.campaign !== undefined) props["utmCampaign"] = opts.utm.campaign;
-
-  const trackOpts: {
-    subjectRef?: string;
-    sessionRef?: string;
-    props: Record<string, Scalar>;
-    ts?: number;
-    scope?: string;
-    dedupeKey?: string;
-  } = { props };
-  if (opts.subjectRef !== undefined) trackOpts.subjectRef = opts.subjectRef;
-  if (opts.sessionRef !== undefined) trackOpts.sessionRef = opts.sessionRef;
-  if (opts.ts !== undefined) trackOpts.ts = opts.ts;
-  if (opts.scope !== undefined) trackOpts.scope = opts.scope;
-  if (opts.dedupeKey !== undefined) trackOpts.dedupeKey = opts.dedupeKey;
-
-  return client.track(ctx, "page_view", trackOpts);
+  return client.track(ctx, "page_view", trackOptionsOf(opts));
 }

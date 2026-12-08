@@ -1,3 +1,4 @@
+// eslint-disable-next-line write-good-comments/write-good-comments -- published TSDoc in the .d.ts; rewording it changes the declarations
 /**
  * Optional React hooks for `@vllnt/convex-analytics`.
  *
@@ -17,67 +18,71 @@
  * @packageDocumentation
  */
 
-import { useQuery } from "convex/react";
 import type { OptionalRestArgsOrSkip } from "convex/react";
-import type { FunctionReference, DefaultFunctionArgs } from "convex/server";
+import { useQuery } from "convex/react";
+import type { DefaultFunctionArgs, FunctionReference } from "convex/server";
+
 import type {
-  Range,
-  Where,
   Granularity,
   MetricResult,
-  TopRow,
-  TopResult,
-  TimeseriesPoint,
+  Range,
   TimeseriesResult,
+  TopResult,
   UniquesView,
+  Where,
 } from "../client/types.js";
 
 export type {
-  Range,
-  Where,
   Granularity,
   MetricResult,
-  TopRow,
-  TopResult,
+  Range,
   TimeseriesPoint,
   TimeseriesResult,
+  TopResult,
+  TopRow,
   UniquesView,
-};
+  Where,
+} from "../client/types.js";
 
 /** A host-re-exported public analytics query ref returning `R`. */
+// eslint-disable-next-line @typescript-eslint/naming-convention -- type parameter name is emitted into the published .d.ts
 type QueryRef<R> = FunctionReference<"query", "public", DefaultFunctionArgs, R>;
 
 /** The args a host's re-exported `metric` query is expected to accept. */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- interface vs type alias is part of the published .d.ts
 export interface MetricArgs {
-  scope?: string;
   name: string;
   range?: Range;
+  scope?: string;
   where?: Where;
 }
 
 /** The args a host's re-exported `top` query is expected to accept. */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- interface vs type alias is part of the published .d.ts
 export interface TopArgs {
-  scope?: string;
-  name: string;
   dimension: string;
-  range?: Range;
   limit?: number;
+  name: string;
+  range?: Range;
+  scope?: string;
 }
 
 /** The args a host's re-exported `timeseries` query is expected to accept. */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- interface vs type alias is part of the published .d.ts
 export interface TimeseriesArgs {
-  scope?: string;
-  name: string;
   granularity: Granularity;
+  name: string;
   range: Range;
+  scope?: string;
   where?: Where;
 }
 
 /** The args a host's re-exported `uniques` query is expected to accept. */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- interface vs type alias is part of the published .d.ts
 export interface UniquesArgs {
-  scope?: string;
-  range: Range;
   granularity: Granularity;
+  range: Range;
+  scope?: string;
 }
 
 /**
@@ -89,6 +94,7 @@ export interface UniquesArgs {
  *   contract; {@link MetricArgs} documents the expected shape.
  * @returns `{ count, truncated }`, or `undefined` while loading.
  */
+// eslint-disable-next-line @typescript-eslint/naming-convention -- type parameter name is emitted into the published .d.ts
 export function useMetric<Ref extends QueryRef<MetricResult>>(
   ref: Ref,
   ...args: OptionalRestArgsOrSkip<Ref>
@@ -103,6 +109,7 @@ export function useMetric<Ref extends QueryRef<MetricResult>>(
  * @param args - `{ name, dimension, scope?, range?, limit? }`, or `"skip"`.
  * @returns `{ rows, truncated }`, or `undefined` while loading.
  */
+// eslint-disable-next-line @typescript-eslint/naming-convention -- type parameter name is emitted into the published .d.ts
 export function useTop<Ref extends QueryRef<TopResult>>(
   ref: Ref,
   ...args: OptionalRestArgsOrSkip<Ref>
@@ -117,6 +124,7 @@ export function useTop<Ref extends QueryRef<TopResult>>(
  * @param args - `{ name, granularity, range, scope?, where? }`, or `"skip"`.
  * @returns `{ points, truncated }`, or `undefined` while loading.
  */
+// eslint-disable-next-line @typescript-eslint/naming-convention -- type parameter name is emitted into the published .d.ts
 export function useTimeseries<Ref extends QueryRef<TimeseriesResult>>(
   ref: Ref,
   ...args: OptionalRestArgsOrSkip<Ref>
@@ -131,9 +139,10 @@ export function useTimeseries<Ref extends QueryRef<TimeseriesResult>>(
  * @param args - `{ range, granularity, scope? }`, or `"skip"`.
  * @returns `{ dau, wau, mau, trend, truncated }`, or `undefined` while loading.
  */
+// eslint-disable-next-line @typescript-eslint/naming-convention -- type parameter name is emitted into the published .d.ts
 export function useUniques<Ref extends QueryRef<UniquesView>>(
   ref: Ref,
   ...args: OptionalRestArgsOrSkip<Ref>
-): UniquesView | undefined {
+): undefined | UniquesView {
   return useQuery(ref, ...args);
 }

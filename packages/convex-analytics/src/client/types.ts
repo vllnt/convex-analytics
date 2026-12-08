@@ -1,23 +1,24 @@
-import type { Scalar, Props, Granularity } from "../shared.js";
+import type { Granularity, Props, Scalar } from "../shared.js";
 
-export type { Scalar, Props, Granularity };
+export type { Granularity, Props, Scalar } from "../shared.js";
 
 /** A time range in epoch millis. */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- interface vs type alias is part of the published .d.ts
 export interface Range {
   from?: number;
   to?: number;
 }
 
 /** Filter a query to events where one dimension equals one value. */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- interface vs type alias is part of the published .d.ts
 export interface Where {
   dim: string;
   val: Scalar;
 }
 
 /** `AnalyticsClient` constructor options. All optional. */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- interface vs type alias is part of the published .d.ts
 export interface AnalyticsConfig {
-  /** Multi-tenant partition. Default `"default"`. */
-  scope?: string;
   /** Prop keys to roll up on (drives rollup-on-write). Default `[]`. */
   dimensions?: string[];
   /** Rollup bucket granularities. Default `["day"]`. */
@@ -30,44 +31,51 @@ export interface AnalyticsConfig {
   retentionDays?: number;
   /** Sampling rate `0..1`. Default `1`. */
   sampleRate?: number;
+  /** Multi-tenant partition. Default `"default"`. */
+  scope?: string;
   /** Session idle-close timeout in millis. Default `1800000` (30m). Applied only through `configure`. */
   sessionIdleMs?: number;
 }
 
 /** Options for a single `track` call. */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions, unicorn/prevent-abbreviations -- interface vs type alias is part of the published .d.ts; published type name; renaming it breaks importers
 export interface TrackOpts<TProps extends Props = Props> {
-  subjectRef?: string;
-  sessionRef?: string;
-  props?: TProps;
-  ts?: number;
-  /** Override the client's default scope for this event. */
-  scope?: string;
   /** Skip if a retained (not yet pruned) event with this key exists in the scope. */
   dedupeKey?: string;
+  props?: TProps;
+  /** Override the client's default scope for this event. */
+  scope?: string;
+  sessionRef?: string;
+  subjectRef?: string;
+  ts?: number;
 }
 
 /** Outcome of a `track` call. */
-export type TrackResult = "tracked" | "dropped" | "duplicate";
+export type TrackResult = "dropped" | "duplicate" | "tracked";
 
 /** Result of `metric`. `truncated` is `true` when a read cap left out matching rollup rows. */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- interface vs type alias is part of the published .d.ts
 export interface MetricResult {
   count: number;
   truncated: boolean;
 }
 
 /** A `(value, count)` breakdown row. */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- interface vs type alias is part of the published .d.ts
 export interface TopRow {
-  value: string;
   count: number;
+  value: string;
 }
 
 /** Result of `top`. `truncated` is `true` when a read cap left out matching rollup rows. */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- interface vs type alias is part of the published .d.ts
 export interface TopResult {
   rows: TopRow[];
   truncated: boolean;
 }
 
 /** A `(bucket, count)` timeseries point. */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- interface vs type alias is part of the published .d.ts
 export interface TimeseriesPoint {
   bucket: number;
   count: number;
@@ -77,6 +85,7 @@ export interface TimeseriesPoint {
  * Result of `timeseries`: points oldest bucket first. `truncated` is `true` when a read cap left
  * out newer buckets; the points returned are still complete.
  */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- interface vs type alias is part of the published .d.ts
 export interface TimeseriesResult {
   points: TimeseriesPoint[];
   truncated: boolean;
@@ -86,107 +95,119 @@ export interface TimeseriesResult {
  * Distinct-subject counts returned by `uniques`. `truncated` is `true` when a read cap left out
  * the subjects last seen longest ago: `wau`, `mau` and `trend` are then lower bounds.
  */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- interface vs type alias is part of the published .d.ts
 export interface UniquesView {
   dau: number;
-  wau: number;
   mau: number;
-  trend: Array<{ bucket: number; uniques: number }>;
+  trend: { bucket: number; uniques: number }[];
   truncated: boolean;
+  wau: number;
 }
 
 /** A funnel step result. */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- interface vs type alias is part of the published .d.ts
 export interface FunnelStep {
-  name: string;
   count: number;
+  name: string;
   rate: number;
 }
 
 /** Result of `funnel`. `truncated` is `true` when a read cap left out events of a step. */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- interface vs type alias is part of the published .d.ts
 export interface FunnelResult {
   steps: FunnelStep[];
   truncated: boolean;
 }
 
 /** A retention cohort row. */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- interface vs type alias is part of the published .d.ts
 export interface RetentionCohort {
   cohort: number;
-  size: number;
   retained: number[];
+  size: number;
 }
 
 /** Result of `retention`. `truncated` is `true` when a read cap left out subjects. */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- interface vs type alias is part of the published .d.ts
 export interface RetentionResult {
   cohorts: RetentionCohort[];
   truncated: boolean;
 }
 
 /** A histogram bin: events whose measure is at or below `upper`. */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- interface vs type alias is part of the published .d.ts
 export interface DistributionBin {
-  upper: number;
   count: number;
+  upper: number;
 }
 
 /**
  * Histogram of a numeric measure: bins by ascending upper bound + overflow. `truncated` is `true`
  * when a read cap left out events.
  */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- interface vs type alias is part of the published .d.ts
 export interface DistributionView {
   bins: DistributionBin[];
-  overflow: number;
   count: number;
+  overflow: number;
   sum: number;
   truncated: boolean;
 }
 
 /** A raw event as returned by `list`. */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- interface vs type alias is part of the published .d.ts
 export interface EventView {
-  _id: string;
   _creationTime: number;
-  scope: string;
-  name: string;
-  subjectRef?: string;
-  sessionRef?: string;
-  props: Props;
-  ts: number;
-  seq: number;
+  _id: string;
   dedupeKey?: string;
+  name: string;
+  props: Props;
+  scope: string;
+  seq: number;
+  sessionRef?: string;
+  subjectRef?: string;
+  ts: number;
 }
 
 /**
  * A session as returned by `session` and `sessions`. Written by `track` for every event with a
  * `sessionRef`.
  */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- interface vs type alias is part of the published .d.ts
 export interface SessionView {
-  scope: string;
-  sessionRef: string;
-  /** The latest `subjectRef` tracked with this session; absent if none was. */
-  subjectRef?: string;
-  /** `ts` of the session's first tracked event. */
-  startTs: number;
-  /** Latest `ts` tracked in the session. */
-  lastTs: number;
   /** Set (to `lastTs`) once the close-sessions cron closed the idle session; absent while open. */
   endTs?: number;
   /** Events tracked in the session. */
   eventCount: number;
+  /** Latest `ts` tracked in the session. */
+  lastTs: number;
+  scope: string;
+  sessionRef: string;
+  /** `ts` of the session's first tracked event. */
+  startTs: number;
+  /** The latest `subjectRef` tracked with this session; absent if none was. */
+  subjectRef?: string;
 }
 
 /** A page of sessions. */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- interface vs type alias is part of the published .d.ts
 export interface SessionPage {
-  page: SessionView[];
-  isDone: boolean;
   continueCursor: string;
+  isDone: boolean;
+  page: SessionView[];
 }
 
 /** Convex pagination options. */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions, unicorn/prevent-abbreviations -- interface vs type alias is part of the published .d.ts; published type name; renaming it breaks importers
 export interface PaginationOpts {
+  cursor: null | string;
   numItems: number;
-  cursor: string | null;
 }
 
 /** A page of raw events. */
+// eslint-disable-next-line @typescript-eslint/consistent-type-definitions -- interface vs type alias is part of the published .d.ts
 export interface EventPage {
-  page: EventView[];
-  isDone: boolean;
   continueCursor: string;
+  isDone: boolean;
+  page: EventView[];
 }

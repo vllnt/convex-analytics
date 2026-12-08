@@ -2,10 +2,7 @@ import { defineConfig } from "vitest/config";
 
 export default defineConfig({
   test: {
-    // Shared dev hosts: keep test parallelism low.
-    maxWorkers: 2,
     coverage: {
-      provider: "v8",
       include: [
         "src/shared.ts",
         "src/web/index.ts",
@@ -18,28 +15,31 @@ export default defineConfig({
         "src/component/http.ts",
         "src/component/validators.ts",
       ],
+      provider: "v8",
       thresholds: {
-        statements: 100,
         branches: 100,
         functions: 100,
         lines: 100,
+        statements: 100,
       },
     },
+    // Shared dev hosts: keep test parallelism low.
+    maxWorkers: 2,
     projects: [
       {
         test: {
-          name: "backend",
-          include: ["tests/**/*.test.ts"],
           environment: "edge-runtime",
+          include: ["tests/**/*.test.ts"],
+          name: "backend",
           server: { deps: { inline: ["convex-test"] } },
-          testTimeout: 30000,
+          testTimeout: 30_000,
         },
       },
       {
         test: {
-          name: "react",
-          include: ["tests/**/*.test.tsx"],
           environment: "jsdom",
+          include: ["tests/**/*.test.tsx"],
+          name: "react",
         },
       },
     ],

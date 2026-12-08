@@ -108,6 +108,13 @@ The component never reads host or sibling tables. Host data enters only as opaqu
   `pnpm-workspace.yaml`; pnpm 10 ignores them under `package.json` `pnpm`.
 - This is a monorepo; each package stays green independently (`pnpm typecheck`, `pnpm test`).
 
+## Foundation
+
+This package follows @vllnt/typescript and @vllnt/eslint-config strictly. Never turn off a tsconfig flag, add a
+local rule override or ignore, or use an inline eslint config to get green. A disable comment is for one line, names
+the rule and gives a reason (`// eslint-disable-next-line <rule> -- <why>`). If a rule is wrong, fix it in
+@vllnt/eslint-config. `pnpm lint` and `pnpm typecheck` pass with zero warnings.
+
 ## Commands
 
 ```bash
@@ -115,7 +122,7 @@ pnpm install        # install all workspace deps (pnpm 10)
 pnpm build          # build all packages (turbo)
 pnpm test           # run all tests (vitest via turbo)
 pnpm typecheck      # type-check all packages
-pnpm lint           # lint all packages
+pnpm lint           # lint all packages and the root scripts (zero warnings)
 ```
 
 ## Docs sync

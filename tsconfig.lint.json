@@ -1,0 +1,21 @@
+{
+  "extends": "./packages/convex-analytics/tsconfig.json",
+  "compilerOptions": {
+    "rootDir": ".",
+    "allowJs": true,
+    "noEmit": true,
+    // Lint-only program: nothing emits, so declaration checks do not apply.
+    "declaration": false,
+    "declarationMap": false,
+    "types": ["node"]
+  },
+  "include": [
+    "*.js",
+    "scripts/*.mjs",
+    "packages/convex-analytics/src",
+    "packages/convex-analytics/tests",
+    "packages/convex-analytics/scripts/*.mjs",
+    "packages/convex-analytics/*.ts"
+  ],
+  "exclude": ["**/node_modules", "**/dist"]
+}

@@ -12,16 +12,27 @@
  * Run after `pnpm build` (the build copies README, LICENSE, llms.txt and docs/ in).
  */
 import { execFileSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import console from "node:console";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, relative, resolve, sep } from "node:path";
+import process from "node:process";
 import { fileURLToPath } from "node:url";
 
 import ts from "typescript";
 
 import { checkDocumentation, compileExamples } from "./check-documentation.mjs";
 
-const REQUIRED = [
+const REQUIRED = new Set([
   "package.json",
   "README.md",
   "LICENSE",
@@ -38,7 +49,7 @@ const REQUIRED = [
   "dist/client/index.js",
   "dist/component/convex.config.js",
   "src/client/index.ts",
-];
+]);
 const FORBIDDEN = [
   "AGENTS.md",
   "CLAUDE.md",
@@ -64,14 +75,22 @@ const EXAMPLE_DEPENDENCIES = [
  * `values` must exist at runtime and type-check; `types` are only type-checked. An entry
  * without a row fails, so a new export gets a consumer import.
  */
+/** @type {Record<string, { types?: string[], values?: string[] }>} */
 const ENTRY_IMPORTS = {
   ".": { values: ["AnalyticsClient"] },
-  "./test": { values: ["default", "register"] },
-  "./web": { values: ["webDimensions", "parseUserAgent", "geoFromHeaders", "trackPageview"] },
-  "./react": { values: ["useMetric", "useTop", "useTimeseries", "useUniques"] },
+  "./_generated/component.js": { types: ["ComponentApi"] },
   "./convex.config": { values: ["default"] },
   "./convex.config.js": { values: ["default"] },
-  "./_generated/component.js": { types: ["ComponentApi"] },
+  "./react": { values: ["useMetric", "useTop", "useTimeseries", "useUniques"] },
+  "./test": { values: ["default", "register"] },
+  "./web": {
+    values: [
+      "webDimensions",
+      "parseUserAgent",
+      "geoFromHeaders",
+      "trackPageview",
+    ],
+  },
 };
 /** Entries plain Node cannot import, so they are only type-checked. Any other import failure fails. */
 const TYPE_CHECK_ONLY = new Set([
@@ -90,9 +109,10 @@ const module = await import(specifier);
 const missing = names.filter((name) => module[name] === undefined);
 if (missing.length > 0) throw new Error(\`missing runtime export(s): \${missing.join(", ")}\`);`;
 const TEST_FILE = /\.(test|spec)\.[cm]?[jt]sx?$/;
-const REPO_BLOB = /^https:\/\/github\.com\/vllnt\/convex-analytics\/blob\/[^/]+\/(.+)$/;
+const REPO_BLOB =
+  /^https:\/\/github\.com\/vllnt\/convex-analytics\/blob\/[^/]+\/(.+)$/;
 
-const packageDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
+const packageDirectory = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const temporary = mkdtempSync(join(tmpdir(), "convex-analytics-consumer-"));
 const failures = [];
 
@@ -104,11 +124,18 @@ const failures = [];
 function releaseAgeRule(file) {
   const text = readFileSync(file, "utf8");
   const age = /^minimumReleaseAge:[ \t]*(\d+)[ \t]*$/mu.exec(text)?.[1];
-  const list = /^minimumReleaseAgeExclude:[ \t]*\n((?:[ \t]+-.*(?:\n|$))+)/mu.exec(text)?.[1];
+  const list =
+    /^minimumReleaseAgeExclude:[ \t]*\n((?:[ \t]+-.*(?:\n|$))+)/mu.exec(
+      text,
+    )?.[1];
   if (age === undefined || list === undefined) {
-    throw new Error(`${file}: expected minimumReleaseAge and a minimumReleaseAgeExclude list`);
+    throw new Error(
+      `${file}: expected minimumReleaseAge and a minimumReleaseAgeExclude list`,
+    );
   }
-  const excluded = [...list.matchAll(/^[ \t]+-[ \t]*["']?([^"'\s#]+)["']?/gmu)].map((match) => `  - "${match[1]}"`);
+  const excluded = [
+    ...list.matchAll(/^[ \t]+-[ \t]*["']?([^"'\s#]+)["']?/gmu),
+  ].map((match) => `  - "${String(match[1])}"`);
   return `minimumReleaseAge: ${age}\nminimumReleaseAgeExclude:\n${excluded.join("\n")}\n`;
 }
 
@@ -119,76 +146,165 @@ function releaseAgeRule(file) {
  * @param {string} file @returns {{ packageManager: string, version: string }}
  */
 function pinnedPnpm(file) {
-  const packageManager = JSON.parse(readFileSync(file, "utf8")).packageManager;
+  const { packageManager } = /** @type {{ packageManager?: unknown }} */ (
+    JSON.parse(readFileSync(file, "utf8"))
+  );
   const version = /^pnpm@(\d+\.\d+\.\d+)$/u.exec(String(packageManager))?.[1];
   if (version === undefined) {
-    throw new Error(`${file}: expected "packageManager": "pnpm@<x.y.z>", got ${JSON.stringify(packageManager)}`);
+    throw new Error(
+      `${file}: expected "packageManager": "pnpm@<x.y.z>", got ${JSON.stringify(packageManager)}`,
+    );
   }
-  return { packageManager, version };
+  return { packageManager: `pnpm@${version}`, version };
 }
 
-/** @param {string} dir @returns {string[]} */
-function walk(dir) {
-  return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
+/** @param {string} directory @returns {string[]} */
+function walk(directory) {
+  return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     if (entry.name === "node_modules") return [];
-    const path = join(dir, entry.name);
+    const path = join(directory, entry.name);
     return entry.isDirectory() ? walk(path) : [path];
   });
 }
 
-/** @param {string} installed @param {string} file */
+/**
+ * The problem with one markdown link target, if any.
+ * @param {string} installed @param {string} file @param {string} target @returns {string[]}
+ */
+function linkProblems(installed, file, target) {
+  const blob = REPO_BLOB.exec(target);
+  if (blob) {
+    const path = String(blob[1])
+      .replace(/^packages\/convex-analytics\//, "")
+      .replace(/#.*$/, "");
+    return REQUIRED.has(path)
+      ? [`${file}: link to shipped ${path} must be relative`]
+      : [];
+  }
+  if (/^[a-z]+:/i.test(target) || target.startsWith("#")) return [];
+  const resolved = resolve(
+    installed,
+    dirname(file),
+    target.replace(/#.*$/, ""),
+  );
+  return resolved.startsWith(installed + sep) && existsSync(resolved)
+    ? []
+    : [`${file}: link ${target} does not resolve inside the package`];
+}
+
+/** @param {string} installed @param {string} file @returns {string[]} */
 function checkLinks(installed, file) {
   const text = readFileSync(join(installed, file), "utf8");
-  for (const [, target] of text.matchAll(/\]\(([^)\s]+)\)/g)) {
-    const blob = REPO_BLOB.exec(target);
-    if (blob) {
-      const path = blob[1].replace(/^packages\/convex-analytics\//, "").replace(/#.*$/, "");
-      if (REQUIRED.includes(path)) failures.push(`${file}: link to shipped ${path} must be relative`);
-      continue;
-    }
-    if (/^[a-z]+:/i.test(target) || target.startsWith("#")) continue;
-    const resolved = resolve(installed, dirname(file), target.replace(/#.*$/, ""));
-    if (!resolved.startsWith(installed + sep) || !existsSync(resolved)) {
-      failures.push(`${file}: link ${target} does not resolve inside the package`);
-    }
+  return [...text.matchAll(/\]\(([^)\s]+)\)/g)].flatMap(([, target]) =>
+    linkProblems(installed, file, String(target)),
+  );
+}
+
+/**
+ * Import one entry point with plain Node in the consumer project.
+ * @param {string} consumer
+ * @param {{ key: string, specifier: string, values: string[] }} entry
+ * @returns {string[]} failures
+ */
+function importProblems(consumer, { key, specifier, values }) {
+  try {
+    execFileSync(
+      process.execPath,
+      ["--input-type=module", "--eval", RUNTIME_PROBE, specifier, ...values],
+      {
+        cwd: consumer,
+        encoding: "utf8",
+        stdio: ["ignore", "pipe", "pipe"],
+      },
+    );
+    return [];
+  } catch (error) {
+    const { message, stderr } =
+      /** @type {{ message: unknown, stderr: unknown }} */ (error);
+    const reason =
+      /^\w*Error.*$/mu.exec(String(stderr))?.[0] ?? String(message);
+    return [`entry point ${key}: plain Node import failed: ${reason}`];
   }
 }
 
 /**
- * Import every entry point with plain Node (except TYPE_CHECK_ONLY) and type-check a strict
- * nodenext consumer that imports from every entry point.
- * @param {string} installed @param {string} consumer @returns {string[]} failures
+ * The consumer's re-export lines for one entry point, with names made unique by its index.
+ * @param {number} index @param {string} specifier
+ * @param {{ types?: string[], values?: string[] }} imports
+ * @returns {string[]}
  */
-function checkEntryPoints(installed, consumer) {
-  const { name, exports } = JSON.parse(readFileSync(join(installed, "package.json"), "utf8"));
-  const entries = Object.keys(exports).filter((key) => key !== "./package.json");
-  const problems = [...Object.keys(ENTRY_IMPORTS), ...TYPE_CHECK_ONLY]
-    .filter((key) => !entries.includes(key))
-    .map((key) => `entry point ${key} is listed in test-package.mjs but not in exports`);
-  const lines = [];
-  entries.forEach((key, index) => {
+function consumerLines(index, specifier, imports) {
+  const values = imports.values ?? [];
+  /** @param {string} exported */
+  const alias = (exported) => `${exported} as e${String(index)}_${exported}`;
+  return [
+    ...(values.length > 0
+      ? [`export { ${values.map(alias).join(", ")} } from "${specifier}";`]
+      : []),
+    ...(imports.types
+      ? [
+          `export type { ${imports.types.map(alias).join(", ")} } from "${specifier}";`,
+        ]
+      : []),
+  ];
+}
+
+/**
+ * The consumer lines for every entry point, and the entries with no ENTRY_IMPORTS row.
+ * Entries plain Node can import are imported on the way (except TYPE_CHECK_ONLY).
+ * @param {string} consumer @param {string} name @param {string[]} entries
+ * @returns {{ lines: string[], problems: string[] }}
+ */
+function entryPointLines(consumer, name, entries) {
+  const results = entries.map((key, index) => {
     const imports = ENTRY_IMPORTS[key];
     if (imports === undefined) {
-      problems.push(`entry point ${key} has no ENTRY_IMPORTS row in test-package.mjs`);
-      return;
+      return {
+        lines: [],
+        problems: [
+          `entry point ${key} has no ENTRY_IMPORTS row in test-package.mjs`,
+        ],
+      };
     }
     const specifier = key === "." ? name : `${name}/${key.slice(2)}`;
     const values = imports.values ?? [];
-    const alias = (exported) => `${exported} as e${String(index)}_${exported}`;
-    if (values.length > 0) lines.push(`export { ${values.map(alias).join(", ")} } from "${specifier}";`);
-    if (imports.types) lines.push(`export type { ${imports.types.map(alias).join(", ")} } from "${specifier}";`);
-    if (TYPE_CHECK_ONLY.has(key)) return;
-    try {
-      execFileSync(process.execPath, ["--input-type=module", "--eval", RUNTIME_PROBE, specifier, ...values], {
-        cwd: consumer,
-        encoding: "utf8",
-        stdio: ["ignore", "pipe", "pipe"],
-      });
-    } catch (error) {
-      const reason = /^\w*Error.*$/mu.exec(String(error.stderr))?.[0] ?? String(error.message);
-      problems.push(`entry point ${key}: plain Node import failed: ${reason}`);
-    }
+    const lines = consumerLines(index, specifier, imports);
+    const problems = TYPE_CHECK_ONLY.has(key)
+      ? []
+      : importProblems(consumer, { key, specifier, values });
+    return { lines, problems };
   });
+  return {
+    lines: results.flatMap((result) => result.lines),
+    problems: results.flatMap((result) => result.problems),
+  };
+}
+
+/**
+ * Where a diagnostic is, its message, and whether it comes from another package (ignored).
+ * @param {string} consumer @param {string[]} own @param {ts.Diagnostic} diagnostic
+ * @returns {{ isIgnored: boolean, message: string, where: string }}
+ */
+function describeDiagnostic(consumer, own, diagnostic) {
+  const message = ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n");
+  const where =
+    diagnostic.file && diagnostic.start !== undefined
+      ? `${relative(consumer, diagnostic.file.fileName)}:${String(diagnostic.file.getLineAndCharacterOfPosition(diagnostic.start).line + 1)}`
+      : "tsc";
+  const path = diagnostic.file && realpathSync(diagnostic.file.fileName);
+  const isIgnored = Boolean(
+    path && !own.some((prefix) => path.startsWith(prefix)),
+  );
+  return { isIgnored, message, where };
+}
+
+/**
+ * Write the consumer file and type-check it. skipLibCheck stays off so errors in the installed package's
+ * own .d.ts files fail; errors in other packages' declarations are returned as ignored notes.
+ * @param {string} installed @param {string} consumer @param {string[]} lines
+ * @returns {{ ignored: string[], problems: string[] }}
+ */
+function typeCheckConsumer(installed, consumer, lines) {
   const file = join(consumer, "entry-point-consumer", "index.ts");
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, `${lines.join("\n")}\n`);
@@ -200,79 +316,170 @@ function checkEntryPoints(installed, consumer) {
     strict: true,
     target: ts.ScriptTarget.ES2022,
   });
-  // skipLibCheck stays off so errors in the installed package's own .d.ts files fail; errors in
-  // other packages' declarations are printed as ignored notes, not failures.
   const own = [realpathSync(installed) + sep, realpathSync(file)];
-  const ignored = [];
-  for (const diagnostic of ts.getPreEmitDiagnostics(program)) {
-    const message = ts.flattenDiagnosticMessageText(diagnostic.messageText, "\n");
-    const where = diagnostic.file && diagnostic.start !== undefined
-      ? `${relative(consumer, diagnostic.file.fileName)}:${String(diagnostic.file.getLineAndCharacterOfPosition(diagnostic.start).line + 1)}`
-      : "tsc";
-    const path = diagnostic.file && realpathSync(diagnostic.file.fileName);
-    if (path && !own.some((prefix) => path.startsWith(prefix))) ignored.push(`${where}: ${message}`);
-    else problems.push(`entry-point consumer ${where}: ${message}`);
+  const diagnostics = ts
+    .getPreEmitDiagnostics(program)
+    .map((diagnostic) => describeDiagnostic(consumer, own, diagnostic));
+  return {
+    ignored: diagnostics
+      .filter((diagnostic) => diagnostic.isIgnored)
+      .map(({ message, where }) => `${where}: ${message}`),
+    problems: diagnostics
+      .filter((diagnostic) => !diagnostic.isIgnored)
+      .map(({ message, where }) => `entry-point consumer ${where}: ${message}`),
+  };
+}
+
+/**
+ * Print the entry-point summary (when nothing failed) and the ignored notes.
+ * @param {number} count @param {boolean} passed @param {string[]} ignored
+ */
+function reportEntryPoints(count, passed, ignored) {
+  if (passed) {
+    console.info(
+      `OK    entry points: ${String(count - TYPE_CHECK_ONLY.size)} imported with Node, ${String(count)} type-checked (nodenext, strict)`,
+    );
   }
-  if (problems.length === 0) {
-    console.log(`OK    entry points: ${String(entries.length - TYPE_CHECK_ONLY.size)} imported with Node, ${String(entries.length)} type-checked (nodenext, strict)`);
+  if (ignored.length > 0) {
+    console.info(
+      ignored
+        .map(
+          (note) =>
+            `NOTE  entry-point consumer: ignored, not in this package: ${note}`,
+        )
+        .join("\n"),
+    );
   }
-  for (const note of ignored) console.log(`NOTE  entry-point consumer: ignored, not in this package: ${note}`);
+}
+
+/**
+ * Import every entry point with plain Node (except TYPE_CHECK_ONLY) and type-check a strict
+ * nodenext consumer that imports from every entry point.
+ * @param {string} installed @param {string} consumer @returns {string[]} failures
+ */
+function checkEntryPoints(installed, consumer) {
+  const { exports, name } =
+    /** @type {{ exports: Record<string, unknown>, name: string }} */ (
+      JSON.parse(readFileSync(join(installed, "package.json"), "utf8"))
+    );
+  const entries = Object.keys(exports).filter(
+    (key) => key !== "./package.json",
+  );
+  const unlisted = [...Object.keys(ENTRY_IMPORTS), ...TYPE_CHECK_ONLY]
+    .filter((key) => !entries.includes(key))
+    .map(
+      (key) =>
+        `entry point ${key} is listed in test-package.mjs but not in exports`,
+    );
+  const { lines, problems: imported } = entryPointLines(
+    consumer,
+    name,
+    entries,
+  );
+  const { ignored, problems: typed } = typeCheckConsumer(
+    installed,
+    consumer,
+    lines,
+  );
+  const problems = [...unlisted, ...imported, ...typed];
+  reportEntryPoints(entries.length, problems.length === 0, ignored);
   return problems;
 }
 
 try {
-  const packed = JSON.parse(
-    execFileSync("npm", ["pack", "--ignore-scripts", "--json", "--pack-destination", temporary], {
-      cwd: packageDir,
-      encoding: "utf8",
-    }),
+  const packed = /** @type {{ filename: string }[]} */ (
+    JSON.parse(
+      execFileSync(
+        "npm",
+        ["pack", "--ignore-scripts", "--json", "--pack-destination", temporary],
+        {
+          cwd: packageDirectory,
+          encoding: "utf8",
+        },
+      ),
+    )
   );
-  const tarball = join(temporary, packed[0].filename);
-  const pnpm = pinnedPnpm(join(packageDir, "..", "..", "package.json"));
+  const tarball = join(temporary, String(packed[0]?.filename));
+  const pnpm = pinnedPnpm(join(packageDirectory, "..", "..", "package.json"));
   writeFileSync(
     join(temporary, "package.json"),
-    JSON.stringify({ private: true, type: "module", packageManager: pnpm.packageManager }),
+    JSON.stringify({
+      packageManager: pnpm.packageManager,
+      private: true,
+      type: "module",
+    }),
   );
   // No lockfile here, so versions resolve fresh: pnpm applies the repo's release-age rule
   // (npm ignores it). Peers are neither auto-installed nor strict, as with --legacy-peer-deps.
-  const workspace = `${releaseAgeRule(join(packageDir, "..", "..", "pnpm-workspace.yaml"))}autoInstallPeers: false\nstrictPeerDependencies: false\n`;
+  const workspace = `${releaseAgeRule(join(packageDirectory, "..", "..", "pnpm-workspace.yaml"))}autoInstallPeers: false\nstrictPeerDependencies: false\n`;
   writeFileSync(join(temporary, "pnpm-workspace.yaml"), workspace);
-  console.log(`temporary pnpm-workspace.yaml:\n${workspace}`);
-  const used = execFileSync("pnpm", ["--version"], { cwd: temporary, encoding: "utf8" }).trim();
-  if (used !== pnpm.version) {
-    throw new Error(`temporary install would use pnpm ${used}, but packageManager pins ${pnpm.version}`);
-  }
-  console.log(`OK    temporary install uses pnpm ${used} (${pnpm.packageManager})`);
-  execFileSync("pnpm", ["add", tarball, ...EXAMPLE_DEPENDENCIES, "--ignore-scripts", "--loglevel=error"], {
+  console.info(`temporary pnpm-workspace.yaml:\n${workspace}`);
+  const used = execFileSync("pnpm", ["--version"], {
     cwd: temporary,
-    stdio: "inherit",
-  });
+    encoding: "utf8",
+  }).trim();
+  if (used !== pnpm.version) {
+    throw new Error(
+      `temporary install would use pnpm ${used}, but packageManager pins ${pnpm.version}`,
+    );
+  }
+  console.info(
+    `OK    temporary install uses pnpm ${used} (${pnpm.packageManager})`,
+  );
+  execFileSync(
+    "pnpm",
+    [
+      "add",
+      tarball,
+      ...EXAMPLE_DEPENDENCIES,
+      "--ignore-scripts",
+      "--loglevel=error",
+    ],
+    {
+      cwd: temporary,
+      stdio: "inherit",
+    },
+  );
 
-  const installed = join(temporary, "node_modules", "@vllnt", "convex-analytics");
-  for (const path of REQUIRED) {
-    if (!existsSync(join(installed, path))) failures.push(`missing required file: ${path}`);
-  }
-  for (const path of FORBIDDEN) {
-    if (existsSync(join(installed, path))) failures.push(`internal file shipped: ${path}`);
-  }
-  for (const path of walk(installed)) {
-    if (TEST_FILE.test(path)) failures.push(`test file shipped: ${relative(installed, path)}`);
-  }
-  const docs = existsSync(join(installed, "docs")) ? readdirSync(join(installed, "docs")) : [];
-  for (const file of ["llms.txt", "README.md", ...docs.map((name) => `docs/${name}`)]) {
-    if (existsSync(join(installed, file))) checkLinks(installed, file);
-  }
+  const installed = join(
+    temporary,
+    "node_modules",
+    "@vllnt",
+    "convex-analytics",
+  );
+  const documentationFiles = existsSync(join(installed, "docs"))
+    ? readdirSync(join(installed, "docs")).map((name) => `docs/${name}`)
+    : [];
+  failures.push(
+    ...[...REQUIRED]
+      .filter((path) => !existsSync(join(installed, path)))
+      .map((path) => `missing required file: ${path}`),
+    ...FORBIDDEN.filter((path) => existsSync(join(installed, path))).map(
+      (path) => `internal file shipped: ${path}`,
+    ),
+    ...walk(installed)
+      .filter((path) => TEST_FILE.test(path))
+      .map((path) => `test file shipped: ${relative(installed, path)}`),
+    ...["llms.txt", "README.md", ...documentationFiles]
+      .filter((file) => existsSync(join(installed, file)))
+      .flatMap((file) => checkLinks(installed, file)),
+  );
   failures.push(...checkEntryPoints(installed, temporary));
   const documentation = checkDocumentation(installed, temporary);
   failures.push(...documentation.failures);
-  failures.push(...compileExamples(installed, temporary, documentation.examples));
+  failures.push(
+    ...compileExamples(installed, temporary, documentation.examples),
+  );
 } finally {
   rmSync(temporary, { force: true, recursive: true });
 }
 
 if (failures.length > 0) {
-  for (const failure of failures) console.error(`FAIL ${failure}`);
-  process.exit(1);
+  console.error(failures.map((failure) => `FAIL ${failure}`).join("\n"));
+  process.exitCode = 1;
+} else {
+  console.info(
+    `OK    package contents: ${String(REQUIRED.size)} required files, links resolve`,
+  );
+  console.info("OK    documentation contract and examples type-check");
 }
-console.log(`OK    package contents: ${REQUIRED.length} required files, links resolve`);
-console.log("OK    documentation contract and examples type-check");

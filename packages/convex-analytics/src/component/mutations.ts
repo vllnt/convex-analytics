@@ -1,32 +1,35 @@
-import { mutation } from "./_generated/server.js";
-import type { MutationCtx } from "./_generated/server.js";
-import { components } from "./_generated/api.js";
-import { v } from "convex/values";
+import { MINUTE, RateLimiter } from "@convex-dev/rate-limiter";
 import { ShardedCounter } from "@convex-dev/sharded-counter";
-import { RateLimiter, MINUTE } from "@convex-dev/rate-limiter";
+import { type ObjectType, v } from "convex/values";
+
+import type { Granularity, Scalar } from "../shared.js";
+import { bucketStart, tupleKey, valueKey } from "../shared.js";
+
+import { components } from "./_generated/api.js";
+import type { Doc } from "./_generated/dataModel.js";
+import type { MutationCtx } from "./_generated/server.js";
+import { mutation } from "./_generated/server.js";
 import {
-  propsValidator,
-  granularitiesValidator,
-  assertProps,
+  assertConfigValue,
   assertFiniteTs,
   assertNonEmpty,
+  assertPositiveConfig,
+  assertProps,
   assertRefLength,
   assertSampleRate,
-  assertPositiveConfig,
-  assertConfigValue,
+  granularitiesValidator,
+  propsValidator,
 } from "./validators.js";
-import { bucketStart, tupleKey, valKey } from "../shared.js";
-import type { Granularity, Scalar } from "../shared.js";
 
-const counter = new ShardedCounter(components.shardedCounter as never, {
+const counter = new ShardedCounter(components.shardedCounter, {
   defaultShards: 16,
 });
-const rateLimiter = new RateLimiter(components.rateLimiter as never, {
+const rateLimiter = new RateLimiter(components.rateLimiter, {
   trackEvent: {
-    kind: "token bucket",
-    rate: 100,
-    period: MINUTE,
     capacity: 10,
+    kind: "token bucket",
+    period: MINUTE,
+    rate: 100,
   },
 });
 
@@ -42,41 +45,33 @@ async function ensureScope(ctx: MutationCtx, scope: string): Promise<void> {
   }
 }
 
+/** One rollup row key `(scope, name, granularity, bucket, dim, val)`. */
+type RollupKey = {
+  bucket: number;
+  dim: string;
+  granularity: Granularity;
+  name: string;
+  scope: string;
+  val: string;
+};
+
 /** Increment one rollup row `(scope,name,gran,bucket,dim,val)` by 1, inserting if absent. */
-async function bumpRollup(
-  ctx: MutationCtx,
-  scope: string,
-  name: string,
-  granularity: Granularity,
-  bucket: number,
-  dim: string,
-  val: string,
-): Promise<void> {
+async function bumpRollup(ctx: MutationCtx, key: RollupKey): Promise<void> {
   const existing = await ctx.db
     .query("rollups")
     .withIndex("by_scope_name_gran_bucket_dim", (q) =>
       q
-        .eq("scope", scope)
-        .eq("name", name)
-        .eq("granularity", granularity)
-        .eq("bucket", bucket)
-        .eq("dim", dim)
-        .eq("val", val),
+        .eq("scope", key.scope)
+        .eq("name", key.name)
+        .eq("granularity", key.granularity)
+        .eq("bucket", key.bucket)
+        .eq("dim", key.dim)
+        .eq("val", key.val),
     )
     .unique();
-  if (existing) {
-    await ctx.db.patch("rollups", existing._id, { count: existing.count + 1 });
-  } else {
-    await ctx.db.insert("rollups", {
-      scope,
-      name,
-      granularity,
-      bucket,
-      dim,
-      val,
-      count: 1,
-    });
-  }
+  await (existing
+    ? ctx.db.patch("rollups", existing._id, { count: existing.count + 1 })
+    : ctx.db.insert("rollups", { ...key, count: 1 }));
 }
 
 /** A string a write stores in an index key: not empty, at most 512 characters. */
@@ -85,205 +80,253 @@ function assertWriteRef(field: string, value: string | undefined): void {
   assertRefLength(field, value);
 }
 
-export const track = mutation({
-  args: {
-    scope: v.string(),
-    name: v.string(),
-    subjectRef: v.optional(v.string()),
-    sessionRef: v.optional(v.string()),
-    props: v.optional(propsValidator),
-    ts: v.optional(v.number()),
-    dedupeKey: v.optional(v.string()),
-    dimensions: v.array(v.string()),
-    granularities: granularitiesValidator,
-    sampleRate: v.optional(v.number()),
-  },
-  returns: v.union(v.literal("tracked"), v.literal("dropped"), v.literal("duplicate")),
-  handler: async (ctx, args) => {
-    assertWriteRef("scope", args.scope);
-    assertWriteRef("name", args.name);
-    assertWriteRef("subjectRef", args.subjectRef);
-    assertWriteRef("sessionRef", args.sessionRef);
-    assertWriteRef("dedupeKey", args.dedupeKey);
-    for (const dim of args.dimensions) assertWriteRef("dimensions[]", dim);
-    assertFiniteTs("ts", args.ts);
-    assertSampleRate(args.sampleRate);
-    const props: Record<string, Scalar> = args.props ?? {};
-    assertProps(props);
+const trackArguments = {
+  dedupeKey: v.optional(v.string()),
+  dimensions: v.array(v.string()),
+  granularities: granularitiesValidator,
+  name: v.string(),
+  props: v.optional(propsValidator),
+  sampleRate: v.optional(v.number()),
+  scope: v.string(),
+  sessionRef: v.optional(v.string()),
+  subjectRef: v.optional(v.string()),
+  ts: v.optional(v.number()),
+};
 
-    const now = Date.now();
-    const scope = args.scope;
-    const ts = args.ts ?? now;
-    // Each distinct dimension / granularity counts once, however often it is listed.
-    const dimensions = [...new Set(args.dimensions)];
-    const grans: readonly Granularity[] =
-      args.granularities.length > 0 ? [...new Set(args.granularities)] : ["day"];
+type TrackArguments = ObjectType<typeof trackArguments>;
 
-    if (args.sessionRef !== undefined) {
-      const rl = await rateLimiter.limit(ctx, "trackEvent", {
-        key: tupleKey(scope, args.sessionRef),
-      });
-      if (!rl.ok) {
-        return "dropped";
-      }
-    }
+/** Check every `track` argument, in order, and return the props to store. */
+function assertTrackArguments(args: TrackArguments): Record<string, Scalar> {
+  assertWriteRef("scope", args.scope);
+  assertWriteRef("name", args.name);
+  assertWriteRef("subjectRef", args.subjectRef);
+  assertWriteRef("sessionRef", args.sessionRef);
+  assertWriteRef("dedupeKey", args.dedupeKey);
+  for (const dim of args.dimensions) assertWriteRef("dimensions[]", dim);
+  assertFiniteTs("ts", args.ts);
+  assertSampleRate(args.sampleRate);
+  const props: Record<string, Scalar> = args.props ?? {};
+  assertProps(props);
+  return props;
+}
 
-    const sampleRate = args.sampleRate ?? 1;
-    if (sampleRate < 1 && Math.random() >= sampleRate) {
-      return "dropped";
-    }
-
-    if (args.dedupeKey !== undefined) {
-      const dupe = await ctx.db
-        .query("events")
-        .withIndex("by_dedupe", (q) =>
-          q.eq("scope", scope).eq("dedupeKey", args.dedupeKey),
-        )
-        .first();
-      if (dupe) {
-        return "duplicate";
-      }
-    }
-
-    let sessionDoc = null;
-    if (args.sessionRef !== undefined) {
-      sessionDoc = await ctx.db
-        .query("sessions")
-        .withIndex("by_scope_session", (q) =>
-          q.eq("scope", scope).eq("sessionRef", args.sessionRef!),
-        )
-        .unique();
-    }
-    const seq = sessionDoc ? sessionDoc.eventCount : 0;
-
-    await ensureScope(ctx, scope);
-
-    await ctx.db.insert("events", {
-      scope,
-      name: args.name,
-      subjectRef: args.subjectRef,
-      sessionRef: args.sessionRef,
-      props,
-      ts,
-      seq,
-      dedupeKey: args.dedupeKey,
+/**
+ * Whether `track` drops the event before writing: the session's rate limit is used up, or the
+ * event falls outside `sampleRate`.
+ */
+async function isDropped(
+  ctx: MutationCtx,
+  args: TrackArguments,
+): Promise<boolean> {
+  if (args.sessionRef !== undefined) {
+    const limit = await rateLimiter.limit(ctx, "trackEvent", {
+      key: tupleKey(args.scope, args.sessionRef),
     });
+    if (!limit.ok) return true;
+  }
+  const sampleRate = args.sampleRate ?? 1;
+  return sampleRate < 1 && Math.random() >= sampleRate;
+}
 
-    if (args.sessionRef !== undefined) {
-      if (sessionDoc) {
-        await ctx.db.patch("sessions", sessionDoc._id, {
-          lastTs: Math.max(ts, sessionDoc.lastTs),
-          endTs: undefined,
-          eventCount: sessionDoc.eventCount + 1,
-          subjectRef: args.subjectRef ?? sessionDoc.subjectRef,
-        });
-      } else {
-        await ctx.db.insert("sessions", {
-          scope,
-          sessionRef: args.sessionRef,
-          subjectRef: args.subjectRef,
-          startTs: ts,
-          lastTs: ts,
-          eventCount: 1,
-        });
+/** Whether an event with `dedupeKey` is already stored in `scope`. */
+async function isDuplicate(
+  ctx: MutationCtx,
+  scope: string,
+  dedupeKey: string | undefined,
+): Promise<boolean> {
+  if (dedupeKey === undefined) return false;
+  const dupe = await ctx.db
+    .query("events")
+    .withIndex("by_dedupe", (q) =>
+      q.eq("scope", scope).eq("dedupeKey", dedupeKey),
+    )
+    .first();
+  return dupe !== null;
+}
+
+/** The stored session row of `sessionRef`, or null when there is none. */
+async function findSession(
+  ctx: MutationCtx,
+  scope: string,
+  sessionRef: string | undefined,
+): Promise<Doc<"sessions"> | null> {
+  if (sessionRef === undefined) return null;
+  return await ctx.db
+    .query("sessions")
+    .withIndex("by_scope_session", (q) =>
+      q.eq("scope", scope).eq("sessionRef", sessionRef),
+    )
+    .unique();
+}
+
+/** The optional refs of an event, each set only when given. */
+function optionalReferences(args: TrackArguments) {
+  return {
+    ...(args.dedupeKey === undefined ? {} : { dedupeKey: args.dedupeKey }),
+    ...(args.sessionRef === undefined ? {} : { sessionRef: args.sessionRef }),
+    ...(args.subjectRef === undefined ? {} : { subjectRef: args.subjectRef }),
+  };
+}
+
+/** Start the session of an event, or reopen and extend the stored one. */
+async function recordSession(
+  ctx: MutationCtx,
+  stored: Doc<"sessions"> | null,
+  event: { scope: string; sessionRef: string; subjectRef?: string; ts: number },
+): Promise<void> {
+  const { scope, sessionRef, subjectRef, ts } = event;
+  await (stored
+    ? ctx.db.patch("sessions", stored._id, {
+        endTs: undefined,
+        eventCount: stored.eventCount + 1,
+        lastTs: Math.max(ts, stored.lastTs),
+        subjectRef: subjectRef ?? stored.subjectRef,
+      })
+    : ctx.db.insert("sessions", {
+        eventCount: 1,
+        lastTs: ts,
+        scope,
+        sessionRef,
+        startTs: ts,
+        ...(subjectRef === undefined ? {} : { subjectRef }),
+      }));
+}
+
+/** Add an event to its subject's first-seen, last-seen and count, creating the subject. */
+async function recordSubject(
+  ctx: MutationCtx,
+  event: { scope: string; subjectRef: string; ts: number },
+): Promise<void> {
+  const { scope, subjectRef, ts } = event;
+  const subject = await ctx.db
+    .query("subjects")
+    .withIndex("by_scope_subject", (q) =>
+      q.eq("scope", scope).eq("subjectRef", subjectRef),
+    )
+    .unique();
+  await (subject
+    ? ctx.db.patch("subjects", subject._id, {
+        eventCount: subject.eventCount + 1,
+        firstSeen: ts < subject.firstSeen ? ts : subject.firstSeen,
+        lastSeen: ts > subject.lastSeen ? ts : subject.lastSeen,
+      })
+    : ctx.db.insert("subjects", {
+        eventCount: 1,
+        firstSeen: ts,
+        lastSeen: ts,
+        scope,
+        subjectRef,
+      }));
+}
+
+/** Bump the total and each listed dimension's rollup row, per granularity, in order. */
+async function bumpRollups(
+  ctx: MutationCtx,
+  args: TrackArguments,
+  event: { props: Record<string, Scalar>; ts: number },
+): Promise<void> {
+  const { props, ts } = event;
+  // Each distinct dimension or granularity counts once, even when listed again.
+  const dimensions = [...new Set(args.dimensions)];
+  const grans: readonly Granularity[] =
+    args.granularities.length > 0 ? [...new Set(args.granularities)] : ["day"];
+  for (const granularity of grans) {
+    const cell = {
+      bucket: bucketStart(ts, granularity),
+      granularity,
+      name: args.name,
+      scope: args.scope,
+    };
+    await bumpRollup(ctx, { ...cell, dim: TOTAL, val: TOTAL });
+    for (const dim of dimensions) {
+      const value = props[dim];
+      if (Object.hasOwn(props, dim) && value !== undefined) {
+        await bumpRollup(ctx, { ...cell, dim, val: valueKey(value) });
       }
     }
+  }
+}
 
-    if (args.subjectRef !== undefined) {
-      const subject = await ctx.db
-        .query("subjects")
-        .withIndex("by_scope_subject", (q) =>
-          q.eq("scope", scope).eq("subjectRef", args.subjectRef!),
-        )
-        .unique();
-      if (subject) {
-        await ctx.db.patch("subjects", subject._id, {
-          lastSeen: ts > subject.lastSeen ? ts : subject.lastSeen,
-          firstSeen: ts < subject.firstSeen ? ts : subject.firstSeen,
-          eventCount: subject.eventCount + 1,
-        });
-      } else {
-        await ctx.db.insert("subjects", {
-          scope,
-          subjectRef: args.subjectRef,
-          firstSeen: ts,
-          lastSeen: ts,
-          eventCount: 1,
-        });
-      }
+export const track = mutation({
+  args: trackArguments,
+  handler: async (ctx, args) => {
+    const props = assertTrackArguments(args);
+    const { dedupeKey, name, scope, sessionRef, subjectRef } = args;
+    const ts = args.ts ?? Date.now();
+
+    if (await isDropped(ctx, args)) return "dropped";
+    if (await isDuplicate(ctx, scope, dedupeKey)) return "duplicate";
+
+    const sessionDocument = await findSession(ctx, scope, sessionRef);
+    await ensureScope(ctx, scope);
+    const seq = sessionDocument?.eventCount ?? 0;
+    const event = { name, props, scope, seq, ts };
+    await ctx.db.insert("events", { ...event, ...optionalReferences(args) });
+    if (sessionRef !== undefined) {
+      await recordSession(ctx, sessionDocument, {
+        scope,
+        sessionRef,
+        ts,
+        ...(subjectRef === undefined ? {} : { subjectRef }),
+      });
     }
-
-    for (const granularity of grans) {
-      const bucket = bucketStart(ts, granularity);
-      await bumpRollup(ctx, scope, args.name, granularity, bucket, TOTAL, TOTAL);
-      for (const dim of dimensions) {
-        if (Object.hasOwn(props, dim)) {
-          await bumpRollup(
-            ctx,
-            scope,
-            args.name,
-            granularity,
-            bucket,
-            dim,
-            valKey(props[dim]!),
-          );
-        }
-      }
+    if (subjectRef !== undefined) {
+      await recordSubject(ctx, { scope, subjectRef, ts });
     }
-
-    await counter.add(ctx, tupleKey(scope, args.name));
-
+    await bumpRollups(ctx, args, { props, ts });
+    await counter.add(ctx, tupleKey(scope, name));
     return "tracked";
   },
+  returns: v.union(
+    v.literal("tracked"),
+    v.literal("dropped"),
+    v.literal("duplicate"),
+  ),
 });
 
 /** Insert-or-patch a single `(scope, key)` config row. */
 async function upsertConfig(
   ctx: MutationCtx,
-  scope: string,
-  key: string,
-  value: string,
+  row: { key: string; scope: string; value: string },
 ): Promise<void> {
+  const { key, scope, value } = row;
   const existing = await ctx.db
     .query("config")
     .withIndex("by_scope_key", (q) => q.eq("scope", scope).eq("key", key))
     .unique();
-  if (existing) {
-    await ctx.db.patch("config", existing._id, { value });
-  } else {
-    await ctx.db.insert("config", { scope, key, value });
-  }
+  await (existing
+    ? ctx.db.patch("config", existing._id, { value })
+    : ctx.db.insert("config", { key, scope, value }));
 }
 
 export const configSet = mutation({
-  args: { scope: v.string(), key: v.string(), value: v.string() },
-  returns: v.null(),
+  args: { key: v.string(), scope: v.string(), value: v.string() },
   handler: async (ctx, args) => {
     assertWriteRef("scope", args.scope);
     assertWriteRef("key", args.key);
     assertConfigValue(args.key, args.value);
     await ensureScope(ctx, args.scope);
-    await upsertConfig(ctx, args.scope, args.key, args.value);
+    await upsertConfig(ctx, args);
     return null;
   },
+  returns: v.null(),
 });
 
 export const configure = mutation({
   args: {
-    scope: v.string(),
     retentionDays: v.optional(v.number()),
     // Deprecated: stored but ignored; will be removed or applied in a future major.
     sampleRate: v.optional(v.number()),
+    scope: v.string(),
     sessionIdleMs: v.optional(v.number()),
   },
-  returns: v.null(),
   handler: async (ctx, args) => {
     assertWriteRef("scope", args.scope);
     assertSampleRate(args.sampleRate);
     assertPositiveConfig("retentionDays", args.retentionDays);
     assertPositiveConfig("sessionIdleMs", args.sessionIdleMs);
     await ensureScope(ctx, args.scope);
-    const entries: Array<[string, string]> = [];
+    const entries: [string, string][] = [];
     if (args.retentionDays !== undefined) {
       entries.push(["retentionDays", String(args.retentionDays)]);
     }
@@ -294,8 +337,11 @@ export const configure = mutation({
       entries.push(["sessionIdleMs", String(args.sessionIdleMs)]);
     }
     await Promise.all(
-      entries.map(([key, value]) => upsertConfig(ctx, args.scope, key, value)),
+      entries.map(([key, value]) =>
+        upsertConfig(ctx, { key, scope: args.scope, value }),
+      ),
     );
     return null;
   },
+  returns: v.null(),
 });

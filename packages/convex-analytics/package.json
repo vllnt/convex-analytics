@@ -62,7 +62,7 @@
     "test:coverage": "vitest run --coverage",
     "typecheck": "tsc -p tsconfig.json --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/typecheck.tsbuildinfo && tsc -p tsconfig.test.json --incremental --tsBuildInfoFile node_modules/.cache/tsc/typecheck-test.tsbuildinfo",
     "typecheck:ci": "tsc -p tsconfig.json --noEmit --incremental --tsBuildInfoFile node_modules/.cache/tsc/typecheck-ci.tsbuildinfo && tsc -p tsconfig.test.json --incremental --tsBuildInfoFile node_modules/.cache/tsc/typecheck-ci-test.tsbuildinfo",
-    "lint": "pnpm --dir ../.. check:agents && eslint --cache --cache-location node_modules/.cache/eslint/ src/",
+    "lint": "pnpm --dir ../.. check:agents && eslint --max-warnings 0 --cache --cache-location node_modules/.cache/eslint/ .",
     "preversion": "pnpm install --frozen-lockfile && pnpm build && pnpm test:coverage && pnpm typecheck",
     "codegen": "node scripts/codegen.mjs",
     "test:package": "node scripts/test-package.mjs",
